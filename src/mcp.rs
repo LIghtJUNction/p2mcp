@@ -16,7 +16,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::{bridge::Bridge, config::MAX_BODY_BYTES, wire::WireReply};
+use crate::{
+    bridge::Bridge,
+    config::MAX_BODY_BYTES,
+    view,
+    wire::{ToolCall, WireReply},
+};
 
 #[derive(Clone)]
 pub(crate) struct Mcp {
@@ -27,13 +32,20 @@ pub(crate) struct Mcp {
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RequestArgs {
-    /// Virtual model ID. Provide with session_id when opening a request.
+    /// Optional model ID assertion for a request.
     model_id: Option<String>,
-    /// Request UUID from list_sessions. Provide with model_id.
+    /// Request UUID from list_sessions.
+    #[schemars(with = "Option<String>")]
+    request_id: Option<Uuid>,
+    /// Legacy name for request_id.
     #[schemars(with = "Option<String>")]
     session_id: Option<Uuid>,
     /// Short ID returned by an earlier receive or respond. Use by itself.
     session_hash: Option<String>,
+    /// Omit to deduplicate tools with cursor; true forces inclusion; false omits known definitions.
+    include_tools: Option<bool>,
+    /// Previous receive cursor, only while its full context is retained. Omit to recover a full view.
+    cursor: Option<String>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -41,20 +53,27 @@ struct RequestArgs {
 struct SessionArgs {
     /// Optional model filter. Omit to list every active or buffered request.
     model_id: Option<String>,
+    /// Optional conversation filter. Select one harness thread across model requests.
+    conversation_id: Option<String>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ReplyArgs {
-    /// Virtual model ID. Provide with session_id when opening a request.
+    /// Optional model ID assertion for a request.
     model_id: Option<String>,
-    /// Request UUID from list_sessions. Provide with model_id.
+    /// Request UUID from list_sessions.
+    #[schemars(with = "Option<String>")]
+    request_id: Option<Uuid>,
+    /// Legacy name for request_id.
     #[schemars(with = "Option<String>")]
     session_id: Option<Uuid>,
     /// Short ID returned by an earlier receive or respond. Use by itself.
     session_hash: Option<String>,
     /// Plain assistant text. Encoded for the harness's protocol and streaming mode.
     text: Option<String>,
+    /// Function calls encoded for the request protocol and streaming mode. Choose only one reply form.
+    tool_calls: Option<Vec<ToolCall>>,
     /// Complete native JSON response for a non-streaming request.
     response_json: Option<serde_json::Map<String, Value>>,
     /// Complete native SSE response for a streaming request, including its terminal event.
@@ -78,40 +97,49 @@ impl Mcp {
     }
 
     #[tool(
-        description = "List active and buffered harness requests, including their model_id and session_id."
+        description = "List active and buffered harness requests, including their request_id, model_id and conversation_id."
     )]
     fn list_sessions(&self, Parameters(args): Parameters<SessionArgs>) -> CallToolResult {
         tool_result(
             self.bridge
-                .sessions(args.model_id.as_deref())
+                .sessions(args.model_id.as_deref(), args.conversation_id.as_deref())
                 .map(|sessions| json!({"sessions": sessions})),
         )
     }
 
     #[tool(
-        description = "Take a buffered request using model_id and session_id, or reuse its session_hash."
+        description = "Read a request, or reread it while active. Reuse cursor to omit unchanged context; omit cursor for the full request."
     )]
     fn receive(&self, Parameters(args): Parameters<RequestArgs>) -> CallToolResult {
         tool_result((|| {
-            let (model_id, session_id) =
-                self.target(args.model_id, args.session_id, args.session_hash)?;
+            let (model_id, session_id) = self.target(
+                args.model_id,
+                args.request_id,
+                args.session_id,
+                args.session_hash,
+            )?;
             let request = self.bridge.receive(&model_id, session_id)?;
             let session_hash = self.bridge.bind_hash(&request.session);
-            Ok(json!({"requests": [request], "session_hash": session_hash}))
+            let mut result = view::receive(&request, args.cursor.as_deref(), args.include_tools)?;
+            result["session_hash"] = json!(session_hash);
+            Ok(result)
         })())
     }
 
-    #[tool(
-        description = "Reply to an active request using model_id and session_id, or reuse its session_hash."
-    )]
+    #[tool(description = "Reply to an active request using request_id or session_hash.")]
     fn respond(&self, Parameters(args): Parameters<ReplyArgs>) -> CallToolResult {
         tool_result((|| {
-            let (model_id, session_id) =
-                self.target(args.model_id, args.session_id, args.session_hash)?;
+            let (model_id, session_id) = self.target(
+                args.model_id,
+                args.request_id,
+                args.session_id,
+                args.session_hash,
+            )?;
             let session = self.bridge.session(&model_id, session_id)?;
             let reply = WireReply::new(
                 &session,
                 args.text,
+                args.tool_calls,
                 args.response_json.map(Value::Object),
                 args.response_sse,
             )?;
@@ -124,14 +152,26 @@ impl Mcp {
     fn target(
         &self,
         model_id: Option<String>,
+        request_id: Option<Uuid>,
         session_id: Option<Uuid>,
         session_hash: Option<String>,
     ) -> Result<(String, Uuid)> {
-        match (model_id, session_id, session_hash) {
-            (Some(model_id), Some(session_id), None) => Ok((model_id, session_id)),
-            (None, None, Some(hash)) => self.bridge.resolve_hash(&hash),
-            _ => bail!("provide both model_id and session_id, or session_hash alone"),
-        }
+        let id = match (request_id, session_id, session_hash) {
+            (Some(id), None, None) | (None, Some(id), None) => id,
+            (None, None, Some(hash)) if model_id.is_none() => self.bridge.resolve_hash(&hash)?,
+            _ => bail!("provide request_id or session_hash; session_id is a legacy alias"),
+        };
+        let actual = match model_id {
+            Some(expected) => {
+                let actual = self.bridge.request_model(id)?;
+                if expected != actual {
+                    bail!("request {id} does not belong to model {expected:?}");
+                }
+                actual
+            }
+            None => self.bridge.request_model(id)?,
+        };
+        Ok((actual, id))
     }
 }
 
@@ -139,7 +179,7 @@ impl Mcp {
 impl ServerHandler for Mcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_instructions("Use list_models to discover harnesses, list_sessions to find active and buffered requests, then use their model_id and session_id once. Reuse the returned session_hash by itself for later calls on that request.")
+            .with_instructions("Use list_models to discover harnesses, list_sessions to find active and buffered requests, then use request_id once. Reuse the returned session_hash by itself for later calls on that request.")
     }
 }
 

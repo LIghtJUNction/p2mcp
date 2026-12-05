@@ -25,10 +25,12 @@ systemctl --user enable --now p2mcp.service
 | 端口 | 用途 | URL |
 | --- | --- | --- |
 | 7330 | MCP Streamable HTTP | `http://127.0.0.1:7330/mcp` |
-| 7330 | Codex 模型 `GPT-6.2-Astra-Pro` | `http://127.0.0.1:7330/codex/v1` |
-| 7330 | Claude Code 模型 `p2mcp-cc` | `http://127.0.0.1:7330/claude` |
+| 7330 | Codex 模型 `GPT-6.2-Astra-Pro` | `http://127.0.0.1:7330/v1` |
+| 7330 | Claude Code 模型 `p2mcp-cc` | `http://127.0.0.1:7330` |
 
-每个 `[[models]]` 配置 `id`、`host`、`port` 和 `protocol`。协议可以是 `openai_responses`、`anthropic_messages` 或 `openai_chat`。模型 ID 全局唯一，重复时拒绝加载配置。`base_path` 可设置服务前缀，例如 `"/codex"` 或 `"/claude"`。省略时沿用根路径。多个模型、协议和 MCP 可以共用端口，同一地址和前缀下的模型共用 API 令牌。OpenAI 协议的 base URL 以 `/v1` 结尾，Anthropic 客户端会自行加上 `/v1/messages`。
+顶层 `models` 登记唯一的模型 ID。`[apis.NAME]` 选择协议、默认模型和可选的模型列表。同一个模型 ID 可以在不同协议上使用。默认使用协议原生路径 `/v1/responses`、`/v1/chat/completions`、`/v1/messages`。旧版 `[[models]]` 配置及其自定义前缀仍可读取。迁移时可在 API 上加 `compatibility_prefixes` 让旧地址继续接受请求，包装命令会使用原生路径。
+
+两类客户端共用 `/v1/models` 时，Anthropic 请求通过 `anthropic-version` 选择 Anthropic 目录，其他请求使用 `catalog_api` 或 `default_api` 的目录协议。Responses API 可以用 `catalog_path` 配置额外的 Codex 目录。目录的编码助手指令及许可证见 [contrib/codex](contrib/codex/README.md)。
 
 MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp。
 
@@ -47,43 +49,33 @@ MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp�
 
 监听器可用 `token_env` 引用环境变量。配置后客户端发送 `Authorization: Bearer <token>` 或 `x-api-key`。若要从其他机器访问，给监听器设定可访问的网络地址和令牌，通过 HTTPS 反向代理访问。
 
-配置文件保存后，p2mcp 会重新读取模型、协议、超时和监听地址。配置有语法错误或新端口暂时无法绑定时，现有配置会继续服务。已经接收的请求保留接收时的协议和超时，即使修改了模型 ID 或端口，仍可用原来的 `model_id` 和 `session_id`，或已取得的 `session_hash` 回复。被移除的模型在队列和活跃请求清空前仍会出现在 `list_models`，其中 `configured` 为 `false`。
+配置文件保存后，p2mcp 会重新读取模型、协议、超时和监听地址。配置有语法错误或新端口暂时无法绑定时，现有配置会继续服务。已经接收的请求保留接收时的协议和超时，即使修改了模型 ID 或端口，仍可用原来的 `request_id` 或已取得的 `session_hash` 回复。被移除的模型在队列和活跃请求清空前仍会出现在 `list_models`，其中 `configured` 为 `false`。
 
 ## 接入 harness
 
-Codex 可以通过包装命令直接接入。先运行 p2mcp 服务，再启动 Codex。
+包装命令按 `--api`、harness 的 `default_api`、全局 `default_api` 的顺序选择 API。模型默认取 API 的 `default_model`，也可以用 `--model-id` 指定。如果保存的默认模型已改名且该 API 只有一个模型，包装命令会提示并使用那个模型。
 
 ```bash
 p2mcp wrap codex
-p2mcp wrap codex --model-id GPT-6.2-Astra-Pro
-p2mcp wrap codex exec "检查当前目录"
+p2mcp wrap codex --api responses --model-id GPT-6.2-Astra-Pro exec "检查当前目录"
+p2mcp wrap claude
+p2mcp wrap codex import <旧会话-ID>
 ```
 
-包装命令从 `$XDG_CONFIG_HOME/p2mcp/p2mcp.toml` 读取 `codex_model` 指定的模型和监听地址。示例使用 `GPT-6.2-Astra-Pro`，旧配置省略该字段时沿用 `p2mcp-codex`。未设置 `XDG_CONFIG_HOME` 时使用 `~/.config/p2mcp/p2mcp.toml`。使用其他配置时，把 `--config /path/to/p2mcp.toml` 放在 `wrap` 前。可在 Codex 参数之前加 `--model-id ID`，仅为本次启动选择模型。模型协议应为 `openai_responses`，ID 填错时会列出可用的 Responses 模型 ID。如果 API 设置了 `token_env`，启动包装命令的终端也需要导出对应变量。
+`import` 是示例 Codex 配置里的 `fork` 别名。Codex 会用旧会话的历史创建一个以 p2mcp 为 provider 的新会话；同一 provider 下继续使用 `resume`。
 
-p2mcp 把模型、服务地址和权限作为本次 Codex 启动参数传入。默认使用 Codex 的完整访问模式（`sandbox_mode = "danger-full-access"` 和 `approval_policy = "never"`）。可以在 `codex` 后继续传原有 CLI 参数，Codex 配置文件无需编辑。
+新增 harness 时，在 `[harnesses.NAME]` 配置 `program`、可选 `default_api`，并在 `[harnesses.NAME.adapters.PROTOCOL]` 配置 `args`、`env`、`unset_env` 和可选 `cwd`。包装命令直接启动程序，附加用户传入的参数。占位符包括 `{base_url}`、`{origin}`、`{catalog_url}`、`{model_id}`。加 `.toml` 后缀会输出带转义的 TOML 字符串。`{api_token}` 只用于子进程环境变量。
 
-Claude Code 可以在当前命令中指定 API 地址和模型。
-
-```bash
-ANTHROPIC_BASE_URL=http://127.0.0.1:7330/claude \
-ANTHROPIC_AUTH_TOKEN=local-p2mcp \
-ANTHROPIC_DEFAULT_SONNET_MODEL=p2mcp-cc \
-ANTHROPIC_CUSTOM_MODEL_OPTION=p2mcp-cc \
-CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
-claude --model sonnet
-```
-
-`local-p2mcp` 是本地示例值。启用服务端认证时，把它换成对应监听器设置的令牌。
+默认读取 `~/.config/p2mcp/p2mcp.toml`，也支持 `XDG_CONFIG_HOME` 和 `p2mcp --config FILE wrap NAME`。完整的 Codex 启动参数、Claude 环境变量清理和模型目录配置见 [配置示例](p2mcp.example.toml)。
 
 ## MCP 工具
 
 | 工具 | 入参 | 行为 |
 | --- | --- | --- |
 | `list_models` | 无 | 返回模型 ID、协议、积压数和活跃请求数 |
-| `list_sessions` | 可选 `model_id` | 枚举活跃或仍有缓冲的请求，含 `model_id`、`session_id`、`active` 和 `buffered` |
-| `receive` | `model_id` 和 `session_id`，或 `session_hash` | 取走该请求的原始 JSON，返回短哈希 |
-| `respond` | `model_id` 和 `session_id`，或 `session_hash`，再加下列一种响应 | 把响应交给该活跃请求，返回短哈希 |
+| `list_sessions` | 可选 `model_id`、`conversation_id` | 枚举活跃或仍有缓冲的请求，可按模型和会话筛选，含 `model_id`、`request_id`、`conversation_id`、`active` 和 `buffered` |
+| `receive` | `request_id` 或 `session_hash`；可选 `include_tools` | 取走该请求的原始 JSON，返回短哈希 |
+| `respond` | `request_id` 或 `session_hash`，再加下列一种响应 | 把响应交给该活跃请求，返回短哈希 |
 
 `respond` 接受以下三种响应形式。
 
@@ -91,13 +83,19 @@ claude --model sonnet
 - `response_json` 发送原生完整 JSON 对象，用于非流式请求。
 - `response_sse` 发送原生完整 SSE 帧串，用于流式请求。包含协议的终止事件，每帧以空行结束。
 
-`session_id` 标识单次模型请求。首次调用 `receive` 或 `respond` 时，传入 `list_sessions` 枚举出的匹配 ID。例如：
+`request_id` 标识单次模型请求，`session_id` 是兼容名称。首次调用 `receive` 或 `respond` 时，传入 `list_sessions` 枚举出的请求 ID。
 
 ```json
-{"model_id":"GPT-6.2-Astra-Pro","session_id":"89b13d6e-a71f-4e58-a1ba-bda7268d35de"}
+{"request_id":"89b13d6e-a71f-4e58-a1ba-bda7268d35de"}
 ```
 
-成功后返回 11 字符的 `session_hash`。同一个请求的后续调用只需传短哈希和工具需要的其他参数，例如给 `respond` 传 `{"session_hash":"QkUjpfUTjLg","text":"收到"}`。请求结束且缓冲已取走后，短哈希失效。超时、断开或已回复的请求不能再次回复。p2mcp 可从 harness 的会话请求头读取 `conversation_id`，自定义客户端也可传 `X-P2MCP-Conversation-Id`。MCP 可以用它关联跨轮次的请求。
+成功后返回 11 字符的 `session_hash`。同一个请求的后续调用只需传短哈希和工具需要的其他参数，例如给 `respond` 传 `{"session_hash":"QkUjpfUTjLg","text":"收到"}`。请求结束且缓冲已取走后，短哈希失效。超时、断开或已回复的请求不能再次回复。
+
+首次接收请求时保留默认的完整输出。如果调用方已经掌握当前工具定义，可给后续 `receive` 传入 `"include_tools": false`，只省略原生请求的 `tools` 字段，完整保留输入历史和其他字段。此时每条请求外层增加 `tools_count`，表示原生工具数组项数；命名空间按一项计数。请求活跃期间可以重新完整读取。更换插件、MCP 配置或恢复到新会话时应重新完整接收；工具数量相同也可能包含不同定义。
+
+`conversation_id` 用来关联同一会话的多次请求。p2mcp 优先读取 `X-P2MCP-Conversation-Id`，然后读取 Codex 的 `thread-id`、`session-id`，并兼容旧的 `session_id` 和 Claude Code 会话头。缺少有效请求头时，再读取 `client_metadata` 中的 `thread_id`、`session_id` 或字符串化的 `x-codex-turn-metadata`。无效或超过 256 字节的标识会被跳过。同一会话的不同模型请求仍有独立的 `request_id`。
+
+原生 Responses SSE 的完成事件需要包含字符串 `response.id`。格式错误的回复会返回 MCP 错误并保留活跃请求，调用方可修正后再次回复。等待超时会向 Codex 返回包含具体原因的 `response.failed` 事件。
 
 缓冲区在进程内维护。harness 断开或超时后，未取走的请求仍可由 `receive` 读到，并标记 `active: false`。超时由 `response_timeout_secs` 控制，默认 300 秒。每个模型最多积压 64 条请求和 16 MiB 请求体，最多 32 个请求同时等待。单个请求体上限为 4 MiB。缓冲区满时，新请求收到 HTTP 429，已积压的请求仍可读取。
 
@@ -108,4 +106,4 @@ cargo build --locked
 python tests/smoke.py "$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)/debug/p2mcp"
 ```
 
-测试脚本追加 `--harnesses` 会用已安装的 Codex 和 Claude Code，验证两者能显示经 MCP 返回的响应。
+测试脚本覆盖三种协议、HTTP 和 stdio、会话关联、精简接收、错误回复修正、超时和配置热重载。追加 `--harnesses` 会启动独立的测试服务及已安装的 Codex、Claude Code，验证原生工具调用、实际命令执行、工具结果回传和最终文本显示。

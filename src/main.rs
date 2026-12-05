@@ -3,6 +3,7 @@ mod config;
 mod http;
 mod mcp;
 mod server;
+mod view;
 mod wire;
 mod wrap;
 
@@ -30,23 +31,18 @@ struct Args {
 enum Command {
     /// Launch a harness pointed at a configured p2mcp model.
     Wrap {
-        #[command(subcommand)]
-        harness: Harness,
-    },
-}
-
-#[derive(Subcommand)]
-enum Harness {
-    /// Launch Codex with the configured model and forward its arguments.
-    #[command(disable_help_flag = true)]
-    Codex {
-        /// Model ID from [[models]]. Defaults to codex_model in p2mcp.toml.
+        /// Harness name from [harnesses.NAME].
+        harness: String,
+        /// API name from [apis.NAME].
+        #[arg(long)]
+        api: Option<String>,
+        /// Override the selected API's default model.
         #[arg(long, visible_alias = "model", value_name = "ID")]
         model_id: Option<String>,
         #[arg(
             trailing_var_arg = true,
             allow_hyphen_values = true,
-            value_name = "CODEX_ARGS"
+            value_name = "HARNESS_ARGS"
         )]
         args: Vec<OsString>,
     },
@@ -56,15 +52,20 @@ fn main() -> Result<()> {
     let args = Args::parse();
     match args.command {
         Some(Command::Wrap {
-            harness:
-                Harness::Codex {
-                    model_id,
-                    args: codex_args,
-                },
+            harness,
+            api,
+            model_id,
+            args: forwarded,
         }) => {
             ensure!(!args.stdio, "--stdio applies to the p2mcp server");
             let path = args.config.map_or_else(Config::user_path, Ok)?;
-            wrap::codex(Config::load(&path)?, model_id.as_deref(), codex_args)
+            wrap::run(
+                &Config::load(&path)?,
+                &harness,
+                api.as_deref(),
+                model_id.as_deref(),
+                forwarded,
+            )
         }
         None => {
             let path = args.config.unwrap_or_else(|| PathBuf::from("p2mcp.toml"));

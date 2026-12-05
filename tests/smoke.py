@@ -104,6 +104,7 @@ id = "p2mcp-cc"
 port = {cc_port}
 base_path = "/claude"
 protocol = "anthropic_messages"
+token_env = "P2MCP_SMOKE_TOKEN"
 [[models]]
 id = "p2mcp-chat"
 port = {chat_port}
@@ -150,10 +151,16 @@ protocol = "openai_chat"
                 start_mcp(stdio)
                 codex_auth = {"Authorization": "Bearer local-smoke"}
                 assert request(codex_port, "/codex/v1/models", headers=codex_auth)[0] == 200
+                assert request(codex_port, "/codex/v1/codex/models")[0] == 401
+                status, catalog_body = request(codex_port, "/codex/v1/codex/models?client_version=smoke", headers=codex_auth)
+                assert status == 200, (status, catalog_body)
+                catalog = json.loads(catalog_body)["models"]
+                assert {model["slug"] for model in catalog} == {"GPT-6.2-Astra-Pro", "p2mcp-codex-alt"}
+                assert all(model["visibility"] == "list" and model["base_instructions"] for model in catalog)
                 assert request(codex_port, "/codex/v1/responses", {"model": "p2mcp-cc"}, codex_auth)[0] == 404
                 models = tool("list_models", send=stdio)["models"]
                 assert {model["model_id"] for model in models} == {"GPT-6.2-Astra-Pro", "p2mcp-codex-alt", "p2mcp-cc", "p2mcp-chat"}
-                tool("respond", {"model_id": "GPT-6.2-Astra-Pro", "text": "no"}, error="both model_id and session_id")
+                tool("respond", {"model_id": "GPT-6.2-Astra-Pro", "text": "no"}, error="provide request_id or session_hash")
 
                 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
                     for model, port, path, request_key, terminal in [
@@ -166,10 +173,11 @@ protocol = "openai_chat"
                             messages = prompt if request_key == "input" else [{"role": "user", "content": prompt}]
                             pending = pool.submit(request, port, path, {
                                 "model": model, request_key: messages, "stream": streaming,
+                                "client_metadata": {"thread_id": "body-thread"},
                             }, {"X-P2MCP-Conversation-Id": "thread-one", **codex_auth})
                             active = wait_for(lambda: sessions(model))
                             target = {"model_id": model, "session_id": active[0]["session_id"]}
-                            received = tool("receive", target, send=stdio)
+                            received = tool("receive", {"request_id": active[0]["request_id"]}, send=stdio)
                             queued = received["requests"]
                             assert len(queued) == 1 and queued[0]["active"], queued
                             assert queued[0]["conversation_id"] == "thread-one"
@@ -177,6 +185,21 @@ protocol = "openai_chat"
                             assert queued[0]["session_id"] == active[0]["session_id"]
                             handle = received["session_hash"]
                             assert len(handle) == 11
+                            if model == "GPT-6.2-Astra-Pro" and streaming:
+                                for invalid in [
+                                    {"type": "response.completed"},
+                                    {"type": "response.completed", "response": {}},
+                                    {"type": "response.completed", "response": {"id": 7}},
+                                    {"type": "response.incomplete", "response": {
+                                        "incomplete_details": {"reason": "interrupted"},
+                                    }},
+                                ]:
+                                    tool("respond", {
+                                        "session_hash": handle,
+                                        "response_sse": sse(invalid["type"], invalid),
+                                    }, error="string response.id")
+                                    assert any(item["session_id"] == target["session_id"]
+                                               for item in sessions(model))
                             reply = tool("respond", {"session_hash": handle, "text": "hello 世界"})
                             assert reply["session_hash"] == handle and reply["delivered"]
                             tool("respond", {"session_hash": handle, "text": "duplicate"}, error="expired session_hash")
@@ -186,6 +209,20 @@ protocol = "openai_chat"
                                 assert terminal in body, body
                             else:
                                 assert json.loads(body)["model"] == model, body
+                            if model == "GPT-6.2-Astra-Pro":
+                                if streaming:
+                                    events = [json.loads(line[6:]) for line in body.splitlines()
+                                              if line.startswith("data: {")]
+                                    completed = next(event["response"] for event in events
+                                                     if event.get("type") == "response.completed")
+                                else:
+                                    completed = json.loads(body)
+                                assert completed.get("usage") is None, completed
+
+                    verify_request_views(pool, codex_port, codex_auth, sessions, tool)
+                    verify_conversations(pool, codex_port, codex_auth, sessions, tool)
+                    verify_cursor_views(pool, codex_port, chat_port, codex_auth, sessions, tool)
+                    verify_compact_replies(pool, codex_port, chat_port, codex_auth, sessions, tool)
 
                     first = pool.submit(request, chat_port, "/v1/chat/completions", {
                         "model": "p2mcp-chat", "messages": [{"role": "user", "content": "first"}],
@@ -201,10 +238,10 @@ protocol = "openai_chat"
                                           if item["session_id"] != first_session["session_id"])
                     second_target = {"model_id": "p2mcp-chat", "session_id": second_session["session_id"]}
                     tool("receive", {"model_id": "p2mcp-cc", "session_id": first_session["session_id"]},
-                         error="no buffered harness request")
+                         error="does not belong to model")
                     tool("respond", {"model_id": "p2mcp-cc", "session_id": first_session["session_id"], "text": "wrong model"},
-                         error="no active harness request")
-                    tool("receive", {"model_id": "p2mcp-chat"}, error="both model_id and session_id")
+                         error="does not belong to model")
+                    tool("receive", {"model_id": "p2mcp-chat"}, error="provide request_id or session_hash")
                     native_sse = 'data: {"choices":[{"delta":{"content":"native SSE"}}]}\n\ndata: [DONE]\n\n'
                     tool("respond", {**second_target, "response_sse": "data: {}\n\n"}, error="terminal event")
                     sent = tool("respond", {**second_target, "response_sse": native_sse})
@@ -214,9 +251,12 @@ protocol = "openai_chat"
                     assert not messages[0]["active"]
                     tool("receive", {"session_hash": sent["session_hash"]}, error="expired session_hash")
 
-                    first_received = tool("receive", first_target)
+                    first_received = tool("receive", {**first_target, "include_tools": False})
+                    assert first_received["requests"][0]["tools_count"] == 0
                     assert first_received["requests"][0]["request"]["messages"][0]["content"] == "first"
-                    tool("receive", first_target, error="no buffered harness request")
+                    restored = tool("receive", {"session_hash": first_received["session_hash"]})
+                    assert restored["requests"][0]["request"]["messages"][0]["content"] == "first"
+                    assert restored["view"] == "full"
                     native_json = {
                         "id": "chatcmpl_native", "object": "chat.completion", "created": 1, "model": "p2mcp-chat",
                         "choices": [{"index": 0, "message": {"role": "assistant", "content": "native JSON"}, "finish_reason": "stop"}],
@@ -238,7 +278,17 @@ protocol = "openai_chat"
                 target = {"model_id": "p2mcp-chat", "session_id": inactive[0]["session_id"]}
                 queued = tool("receive", target)["requests"]
                 assert len(queued) == 1 and not queued[0]["active"]
-                tool("respond", {**target, "text": "late"}, error="no active harness request")
+                tool("respond", {**target, "text": "late"}, error="no active or buffered harness request")
+
+                if not real_harnesses:
+                    status, body = request(codex_port, "/codex/v1/responses", {
+                        "model": "GPT-6.2-Astra-Pro", "input": "timeout", "stream": True,
+                    }, codex_auth)
+                    assert status == 200 and "event: response.failed" in body, (status, body)
+                    assert "no MCP reply arrived before the harness deadline" in body, body
+                    expired = tool("list_sessions", {"model_id": "GPT-6.2-Astra-Pro"})["sessions"]
+                    assert len(expired) == 1 and not expired[0]["active"] and expired[0]["buffered"]
+                    tool("receive", {"model_id": "GPT-6.2-Astra-Pro", "session_id": expired[0]["session_id"]})
 
                 if real_harnesses:
                     verify_harnesses(binary, config, directory, cc_port, sessions, tool)
@@ -252,6 +302,262 @@ protocol = "openai_chat"
                     bridge.wait(timeout=5)
                     raise
             assert bridge.returncode == 0, bridge.returncode
+
+
+def sse(event, data):
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+def verify_request_views(pool, port, auth, sessions, tool):
+    payload = {
+        "model": "GPT-6.2-Astra-Pro",
+        "input": [{"role": "user", "content": "preserve every input"}],
+        "tools": [
+            {"type": "function", "name": name, "parameters": {"type": "object", "properties": {}}}
+            for name in ("ping", "pong")
+        ],
+        "tool_choice": "auto",
+        "client_metadata": {"thread_id": "view-thread"},
+    }
+    for options in ({}, {"include_tools": True}, {"include_tools": None}, {"include_tools": False}):
+        pending = pool.submit(request, port, "/codex/v1/responses", payload, auth)
+        session = wait_for(lambda: sessions(payload["model"]))[0]
+        received = tool("receive", {
+            "model_id": payload["model"], "session_id": session["session_id"], **options,
+        })
+        queued = received["requests"][0]
+        if options.get("include_tools") is False:
+            assert queued["request"] == {key: value for key, value in payload.items() if key != "tools"}
+            assert queued["tools_count"] == 2
+        else:
+            assert queued["request"] == payload
+            assert "tools_count" not in queued
+        tool("respond", {"session_hash": received["session_hash"], "text": "view OK"})
+        assert pending.result()[0] == 200
+
+
+
+def verify_cursor_views(pool, port, chat_port, auth, sessions, tool):
+    for model, path, history_key, context_key in [
+        ("GPT-6.2-Astra-Pro", "/codex/v1/responses", "input", "instructions"),
+        ("p2mcp-cc", "/claude/v1/messages?beta=true", "messages", "system"),
+        ("p2mcp-chat", "/v1/chat/completions", "messages", None),
+    ]:
+        target_port = port if model != "p2mcp-chat" else chat_port
+        history = [{"role": "user", "content": "retained context " * 2048}]
+        payload = {
+            "model": model,
+            history_key: history,
+            "tools": [{"name": "fixture", "description": "tool details " * 2048,
+                       "input_schema": {"type": "object", "properties": {}}}],
+            "tool_choice": "auto",
+            "metadata": {"preserve": "all unknown fields"},
+        }
+        if context_key:
+            payload[context_key] = "retained instructions " * 2048
+
+        def exchange(body, cursor=None, conversation="cursor-thread"):
+            headers = {**auth}
+            if conversation is not None:
+                headers["X-P2MCP-Conversation-Id"] = conversation
+            pending = pool.submit(request, target_port, path, body, headers)
+            active = wait_for(lambda: sessions(model))[0]
+            target = {"model_id": model, "session_id": active["session_id"]}
+            options = {**target, **({"cursor": cursor} if cursor else {})}
+            viewed = tool("receive", options)
+            full = tool("receive", {"session_hash": viewed["session_hash"], "include_tools": True})
+            assert full["view"] == "full" and full["requests"][0]["request"] == body, full
+            tool("respond", {"session_hash": viewed["session_hash"], "text": "cursor OK"})
+            assert pending.result()[0] == 200
+            return viewed
+
+        first = exchange(payload)
+        appended = {**payload, history_key: history + [{"role": "assistant", "content": "ack"},
+                                                      {"role": "user", "content": "next"}]}
+        second = exchange(appended, first["cursor"])
+        assert second["view"] == "delta" and second["history_offset"] == 1, second
+        assert second["requests"][0]["request"][history_key] == appended[history_key][1:]
+        assert "tools" in second["omitted_fields"]
+        assert second["requests"][0]["request"]["metadata"] == payload["metadata"]
+        if context_key:
+            assert context_key in second["omitted_fields"]
+
+        full_bytes = len(json.dumps(appended, separators=(",", ":"), ensure_ascii=False).encode())
+        delta_bytes = len(json.dumps(second, separators=(",", ":"), ensure_ascii=False).encode())
+        assert delta_bytes < full_bytes // 10, (full_bytes, delta_bytes)
+        print(f"{model}: repeated-context fixture {full_bytes} native bytes -> {delta_bytes} delta envelope bytes")
+
+        changed = {**appended, "tools": [{"name": "fixture", "input_schema": {"type": "object"},
+                                         "description": "changed tool definition"}]}
+        if context_key:
+            changed[context_key] = "changed instructions"
+        third = exchange(changed, second["cursor"])
+        assert third["view"] == "delta" and "tools" not in third["omitted_fields"]
+        assert third["requests"][0]["request"]["tools"] == changed["tools"]
+        if context_key:
+            assert third["requests"][0]["request"][context_key] == changed[context_key]
+
+        compacted = {**changed, history_key: [{"role": "user", "content": "summary: preserve fact 42"}]}
+        fourth = exchange(compacted, third["cursor"])
+        assert fourth["view"] == "full" and fourth["reset_reason"] == "history_changed", fourth
+        assert not fourth["omitted_fields"] and fourth["requests"][0]["request"] == compacted
+
+        rewritten = {**compacted, history_key: [{"role": "user", "content": "same length, different history"}]}
+        rewritten_view = exchange(rewritten, fourth["cursor"])
+        assert rewritten_view["view"] == "full" and rewritten_view["reset_reason"] == "history_changed"
+
+        foreign = exchange(rewritten, rewritten_view["cursor"], conversation="different-thread")
+        assert foreign["view"] == "full" and foreign["reset_reason"] == "conversation_changed"
+        missing = exchange(rewritten, rewritten_view["cursor"], conversation=None)
+        assert missing["view"] == "full" and missing["cursor"] is None
+        invalid = exchange(rewritten, "invalid cursor")
+        assert invalid["view"] == "full" and invalid["reset_reason"] == "invalid_cursor"
+
+        removed = {key: value for key, value in rewritten.items() if key not in ("tools", context_key)}
+        removal = exchange(removed, rewritten_view["cursor"])
+        assert removal["view"] == "delta" and removal["omitted_fields"] == []
+        assert "tools" not in removal["requests"][0]["request"]
+
+        null_fields = {**removed, "tools": None}
+        if context_key:
+            null_fields[context_key] = None
+        explicit_null = exchange(null_fields, removal["cursor"])
+        assert explicit_null["requests"][0]["request"]["tools"] is None
+        assert "tools" not in explicit_null["omitted_fields"]
+
+
+
+def decode_tools(model, streaming, body):
+    if not streaming:
+        response = json.loads(body)
+        if model == "GPT-6.2-Astra-Pro":
+            return [(item["call_id"], item["name"], json.loads(item["arguments"]))
+                    for item in response["output"] if item["type"] == "function_call"]
+        if model == "p2mcp-cc":
+            return [(item["id"], item["name"], item["input"])
+                    for item in response["content"] if item["type"] == "tool_use"]
+        return [(item["id"], item["function"]["name"], json.loads(item["function"]["arguments"]))
+                for item in response["choices"][0]["message"]["tool_calls"]]
+    frames = [json.loads(line[6:]) for line in body.splitlines()
+              if line.startswith("data: ") and line[6:] != "[DONE]"]
+    if model == "GPT-6.2-Astra-Pro":
+        complete = next(frame["response"] for frame in frames if frame.get("type") == "response.completed")
+        return decode_tools(model, False, json.dumps(complete))
+    calls = {}
+    for frame in frames:
+        if model == "p2mcp-cc":
+            if frame.get("type") == "content_block_start" and frame["content_block"]["type"] == "tool_use":
+                block = frame["content_block"]
+                calls[frame["index"]] = {"id": block["id"], "name": block["name"], "arguments": ""}
+            elif frame.get("type") == "content_block_delta" and frame["delta"]["type"] == "input_json_delta":
+                calls[frame["index"]]["arguments"] += frame["delta"]["partial_json"]
+        else:
+            for choice in frame.get("choices", []):
+                for item in choice.get("delta", {}).get("tool_calls", []):
+                    call = calls.setdefault(item["index"], {"id": "", "name": "", "arguments": ""})
+                    call["id"] += item.get("id", "")
+                    call["name"] += item.get("function", {}).get("name", "")
+                    call["arguments"] += item.get("function", {}).get("arguments", "")
+    return [(call["id"], call["name"], json.loads(call["arguments"])) for _, call in sorted(calls.items())]
+
+
+def verify_compact_replies(pool, port, chat_port, auth, sessions, tool):
+    calls = [
+        {"id": "call_one", "name": "first", "arguments": {"text": '\n"世界' * 2048}},
+        {"id": "call_two", "name": "second", "arguments": {f"key_{index}": index for index in range(400)}},
+    ]
+    for model, target_port, path, history_key in [
+        ("GPT-6.2-Astra-Pro", port, "/codex/v1/responses", "input"),
+        ("p2mcp-cc", port, "/claude/v1/messages?beta=true", "messages"),
+        ("p2mcp-chat", chat_port, "/v1/chat/completions", "messages"),
+    ]:
+        for streaming in (False, True):
+            pending = pool.submit(request, target_port, path, {
+                "model": model, history_key: [{"role": "user", "content": "call tools"}], "stream": streaming,
+            }, auth)
+            active = wait_for(lambda: sessions(model))[0]
+            received = tool("receive", {"model_id": model, "session_id": active["session_id"]})
+            target = {"session_hash": received["session_hash"]}
+            for invalid, error in [
+                ([], "must not be empty"),
+                ([{**calls[0], "id": ""}], "must not be empty"),
+                ([calls[0], calls[0]], "must be unique"),
+            ]:
+                tool("respond", {**target, "tool_calls": invalid}, error=error)
+            tool("respond", {**target, "tool_calls": calls})
+            status, body = pending.result()
+            assert status == 200, (status, body)
+            assert decode_tools(model, streaming, body) == [(call["id"], call["name"], call["arguments"])
+                                                            for call in calls], body[:2000]
+        escaped = '\n"\\世界' * 4096
+        pending = pool.submit(request, target_port, path, {
+            "model": model, history_key: [{"role": "user", "content": "escaped text"}], "stream": True,
+        }, auth)
+        active = wait_for(lambda: sessions(model))[0]
+        received = tool("receive", {"model_id": model, "session_id": active["session_id"]})
+        tool("respond", {"session_hash": received["session_hash"], "text": escaped})
+        status, body = pending.result()
+        assert status == 200
+        frames = [json.loads(line[6:]) for line in body.splitlines()
+                  if line.startswith("data: ") and line[6:] != "[DONE]"]
+        if model == "GPT-6.2-Astra-Pro":
+            text = "".join(frame["delta"] for frame in frames if frame.get("type") == "response.output_text.delta")
+        elif model == "p2mcp-cc":
+            text = "".join(frame["delta"]["text"] for frame in frames
+                           if frame.get("type") == "content_block_delta" and frame["delta"]["type"] == "text_delta")
+        else:
+            text = "".join(choice.get("delta", {}).get("content", "") for frame in frames
+                           for choice in frame.get("choices", []))
+        assert text == escaped, (model, len(text), len(escaped))
+        print(f"{model}: compact parallel tool replies and escaped streaming text passed")
+
+
+def verify_conversations(pool, port, auth, sessions, tool):
+    cases = [
+        ({"thread-id": "thread-header", "session-id": "affinity"}, {"thread_id": "body"}, "thread-header"),
+        ({"session-id": "session-header"}, {}, "session-header"),
+        ({"session_id": "legacy-header"}, {}, "legacy-header"),
+        ({"x-claude-code-session-id": "claude-header"}, {}, "claude-header"),
+        ({}, {"thread_id": "body-thread", "session_id": "affinity", "turn_id": "turn-one"}, "body-thread"),
+        ({}, {"thread_id": "body-thread", "session_id": "new-affinity", "turn_id": "turn-two"}, "body-thread"),
+        ({}, {"session_id": "body-session"}, "body-session"),
+        ({}, {"x-codex-turn-metadata": json.dumps({"thread_id": "nested-thread"})}, "nested-thread"),
+        ({}, {"thread_id": 7, "session_id": "valid-fallback"}, "valid-fallback"),
+        ({}, {"thread_id": "", "session_id": "x" * 257, "x-codex-turn-metadata": "{"}, None),
+        ({}, None, None),
+    ]
+    request_ids = set()
+    for headers, metadata, expected in cases:
+        pending = pool.submit(request, port, "/codex/v1/responses", {
+            "model": "GPT-6.2-Astra-Pro", "input": "conversation", "client_metadata": metadata,
+        }, {**auth, **headers})
+        session = wait_for(lambda: sessions("GPT-6.2-Astra-Pro"))[0]
+        assert session["conversation_id"] == expected, session
+        assert session["session_id"] not in request_ids
+        request_ids.add(session["session_id"])
+        received = tool("receive", {"model_id": session["model_id"], "session_id": session["session_id"]})
+        assert received["requests"][0]["conversation_id"] == expected
+        tool("respond", {"session_hash": received["session_hash"], "text": "conversation OK"})
+        assert pending.result()[0] == 200
+
+    pending = [
+        pool.submit(request, port, "/codex/v1/responses", {
+            "model": "GPT-6.2-Astra-Pro", "input": "parallel conversations",
+        }, {**auth, "thread-id": name})
+        for name in ("thread-a", "thread-b")
+    ]
+    wait_for(lambda: len(sessions("GPT-6.2-Astra-Pro")) == 2)
+    assert tool("list_sessions", {"conversation_id": "missing-thread"})["sessions"] == []
+    for name, reply in zip(("thread-a", "thread-b"), pending):
+        selected = tool("list_sessions", {
+            "model_id": "GPT-6.2-Astra-Pro", "conversation_id": name,
+        })["sessions"]
+        assert len(selected) == 1 and selected[0]["conversation_id"] == name, selected
+        received = tool("receive", {
+            "model_id": selected[0]["model_id"], "session_id": selected[0]["session_id"],
+        })
+        tool("respond", {"session_hash": received["session_hash"], "text": name})
+        assert name in reply.result()[1]
 
 
 def verify_reload(binary, config, bridge, env, chat_port, mcp_port, sessions, tool):
@@ -279,6 +585,12 @@ def verify_reload(binary, config, bridge, env, chat_port, mcp_port, sessions, to
     )
     assert wrong_model.returncode != 0, wrong_model
     assert "GPT-6.2-Astra-Pro, p2mcp-codex-alt" in wrong_model.stderr, wrong_model
+
+    wrong_claude = subprocess.run(
+        [binary, "--config", str(config), "wrap", "claude", "--model-id", "wrong"],
+        text=True, capture_output=True, env=env, timeout=5, check=False,
+    )
+    assert wrong_claude.returncode != 0 and "available model IDs: p2mcp-cc" in wrong_claude.stderr
 
     replace_config(original.replace('id = "p2mcp-codex-alt"', 'id = "GPT-6.2-Astra-Pro"'))
     time.sleep(0.65)
@@ -329,9 +641,19 @@ def verify_harnesses(binary, config, directory, cc_port, sessions, tool):
         "--skip-git-repo-check", "--color", "never", "Reply OK",
     ]
     claude = [
-        "claude", "--bare", "--strict-mcp-config", "--no-session-persistence",
-        "--tools", "", "--model", "sonnet", "-p", "Reply OK",
+        binary, "--config", str(config), "wrap", "claude",
+        "--bare", "--strict-mcp-config", "--no-session-persistence",
+        "--tools", "Bash", "--allowedTools", "Bash", "--model", "sonnet", "-p", "Reply OK",
     ]
+    claude_config = Path(directory) / "claude-config"
+    claude_config.mkdir()
+    claude_settings = claude_config / "settings.json"
+    conflicting_settings = json.dumps({"env": {
+        "ANTHROPIC_BASE_URL": "http://127.0.0.1:1/wrong",
+        "ANTHROPIC_AUTH_TOKEN": "wrong-token",
+        "CLAUDE_CODE_USE_BEDROCK": "1",
+    }})
+    claude_settings.write_text(conflicting_settings)
     harness_env = {
         key: value for key, value in os.environ.items()
         if not key.startswith(("ANTHROPIC_", "CLAUDE_CODE_"))
@@ -341,11 +663,9 @@ def verify_harnesses(binary, config, directory, cc_port, sessions, tool):
         ("p2mcp-codex-alt", codex + ["--model-id", "p2mcp-codex-alt"] + codex_exec[:-1] + ["--sandbox", "read-only", codex_exec[-1]],
          {"P2MCP_SMOKE_TOKEN": "local-smoke"}),
         ("p2mcp-cc", claude, {
-            "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{cc_port}/claude",
-            "CLAUDE_CONFIG_DIR": str(Path(directory) / "claude-config"),
-            "ANTHROPIC_AUTH_TOKEN": "local-smoke",
-            "ANTHROPIC_DEFAULT_SONNET_MODEL": "p2mcp-cc",
-            "ANTHROPIC_CUSTOM_MODEL_OPTION": "p2mcp-cc",
+            "CLAUDE_CONFIG_DIR": str(claude_config),
+            "P2MCP_SMOKE_TOKEN": "local-smoke",
+            "CLAUDE_CODE_USE_VERTEX": "1",
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
             "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
         }),
@@ -361,21 +681,146 @@ def verify_harnesses(binary, config, directory, cc_port, sessions, tool):
                     child.kill()
                     raise AssertionError((model, child.communicate(timeout=5))) from None
                 assert isinstance(active, list), (model, child.communicate(timeout=1))
-                for session in active:
-                    tool("respond", {"model_id": model, "session_id": session["session_id"], "text": "P2MCP_HARNESS_OK"})
+                assert len(active) == 1, active
+                received = tool("receive", {"model_id": model, "session_id": active[0]["session_id"]})
+                native = received["requests"][0]["request"]
+                call_id = "call_p2mcp_smoke"
+                marker = "P2MCP_TOOL_OK"
+                if model == "p2mcp-cc":
+                    assert any(item.get("name") == "Bash" for item in native["tools"]), native["tools"]
+                    call = {"id": call_id, "name": "Bash", "arguments": {
+                        "command": f"printf {marker}",
+                        "description": "Verify the p2mcp tool round trip",
+                    }}
+                else:
+                    assert any(item.get("name") == "exec_command" for item in native["tools"]), native["tools"]
+                    call = {"id": call_id, "name": "exec_command", "arguments": {
+                        "cmd": f"printf {marker}", "max_output_tokens": 100, "yield_time_ms": 1000,
+                    }}
+                tool("respond", {"session_hash": received["session_hash"], "tool_calls": [call]})
+                next_session = wait_for(lambda: sessions(model) or child.poll() is not None)
+                assert isinstance(next_session, list), (model, child.communicate(timeout=1))
+                received = tool("receive", {
+                    "model_id": model, "session_id": next_session[0]["session_id"], "include_tools": False,
+                })
+                native = received["requests"][0]["request"]
+                if model == "p2mcp-cc":
+                    outputs = [
+                        block for message in native["messages"]
+                        for block in message.get("content", []) if isinstance(block, dict)
+                        and block.get("type") == "tool_result" and block.get("tool_use_id") == call_id
+                    ]
+                    assert outputs and not outputs[-1].get("is_error"), outputs
+                    assert marker in json.dumps(outputs[-1]), outputs
+                else:
+                    outputs = [item for item in native["input"] if item.get("type") == "function_call_output"
+                               and item.get("call_id") == call_id]
+                    assert outputs and marker in outputs[-1]["output"], outputs
+                    assert "exited with code 0" in outputs[-1]["output"] or "Exit code: 0" in outputs[-1]["output"], outputs
+                tool("respond", {"session_hash": received["session_hash"], "text": "P2MCP_HARNESS_OK"})
                 stdout, stderr = child.communicate(timeout=15)
                 assert child.returncode == 0 and "P2MCP_HARNESS_OK" in stdout, (stdout, stderr)
                 if model == "GPT-6.2-Astra-Pro":
                     assert "sandbox: danger-full-access" in stderr and "approval: never" in stderr, stderr
                 if model == "p2mcp-codex-alt":
                     assert "sandbox: read-only" in stderr, stderr
-                print(f"{model}: harness displayed the MCP reply")
+                if model == "p2mcp-cc":
+                    assert claude_settings.read_text() == conflicting_settings
+                print(f"{model}: tool executed, result returned, final MCP reply displayed")
             finally:
                 if child.poll() is None:
                     child.kill()
                     child.wait()
 
 
+def verify_profiles(binary):
+    port = ports(1)[0]
+    model = "shared-model"
+    with tempfile.TemporaryDirectory(prefix="p2mcp-profiles-") as directory:
+        config = Path(directory) / "profiles.toml"
+        probe = "import json, os, sys; print(json.dumps([*sys.argv[1:], os.getenv('HARNESS_MODEL')]))"
+        config.write_text(f"""
+default_api = "responses"
+models = ["{model}"]
+
+[listen]
+port = {port}
+
+[mcp]
+port = {port}
+
+[apis.responses]
+protocol = "openai_responses"
+default_model = "retired-model"
+
+[apis.messages]
+protocol = "anthropic_messages"
+default_model = "{model}"
+
+[harnesses.custom]
+program = {json.dumps(sys.executable)}
+subcommands = {{ import = "fork" }}
+
+[harnesses.custom.adapters.openai_responses]
+args = ["-c", {json.dumps(probe)}, "{{base_url}}"]
+env = {{ HARNESS_MODEL = "{{model_id}}" }}
+
+[harnesses.custom.adapters.anthropic_messages]
+args = ["-c", {json.dumps(probe)}, "{{base_url}}"]
+env = {{ HARNESS_MODEL = "{{model_id}}" }}
+""")
+        env = {**os.environ, "XDG_STATE_HOME": str(Path(directory) / "state")}
+        command = [binary, "--config", str(config)]
+        launch = command + ["wrap", "custom"]
+        result = subprocess.run(launch + ["import", "thread"], check=True,
+                                capture_output=True, text=True, timeout=5)
+        assert json.loads(result.stdout) == [f"http://127.0.0.1:{port}/v1", "fork", "thread", model]
+        assert "retired-model" in result.stderr, result.stderr
+        result = subprocess.run(launch + ["--api", "messages", "pass-through"], check=True,
+                                capture_output=True, text=True, timeout=5)
+        assert json.loads(result.stdout) == [f"http://127.0.0.1:{port}", "pass-through", model]
+
+        with subprocess.Popen(command, env=env) as bridge:
+            try:
+                wait_for(lambda: request(port, "/v1/models")[0] == 200)
+                assert json.loads(request(port, "/v1/models")[1])["data"][0]["id"] == model
+                anth = {"anthropic-version": "2023-06-01"}
+                assert json.loads(request(port, "/v1/models", headers=anth)[1])["data"][0]["type"] == "model"
+
+                def send(message):
+                    status, body = request(port, "/mcp", message, {"MCP-Protocol-Version": "2025-11-25"})
+                    assert status in (200, 202), (status, body)
+                    return json.loads(body) if body else None
+
+                def tool(name, **arguments):
+                    result = send(rpc("tools/call", {"name": name, "arguments": arguments}))["result"]
+                    assert not result["isError"], result
+                    return result["structuredContent"]
+
+                start_mcp(send)
+                with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                    response = pool.submit(request, port, "/v1/responses", {"model": model, "input": "responses"})
+                    messages = pool.submit(request, port, "/v1/messages", {"model": model, "messages": [
+                        {"role": "user", "content": "messages"},
+                    ]}, anth)
+
+                    def requests():
+                        sessions = tool("list_sessions")["sessions"]
+                        return sessions if len(sessions) == 2 else None
+
+                    for session in wait_for(requests):
+                        received = tool("receive", request_id=session["request_id"])
+                        tool("respond", session_hash=received["session_hash"], text=session["protocol"])
+                    assert "openai_responses" in response.result()[1]
+                    assert "anthropic_messages" in messages.result()[1]
+            finally:
+                bridge.terminate()
+                bridge.wait(timeout=5)
+    print("Configured harness, native routes and shared model routing passed")
+
+
 if __name__ == "__main__":
-    smoke(str(Path(sys.argv[1]).resolve()), "--harnesses" in sys.argv[2:])
+    binary = str(Path(sys.argv[1]).resolve())
+    verify_profiles(binary)
+    smoke(binary, "--harnesses" in sys.argv[2:])
     print("p2mcp HTTP and stdio smoke test passed")

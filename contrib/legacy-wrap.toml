@@ -1,0 +1,47 @@
+[codex]
+program = "codex"
+default_api = "responses"
+subcommands = { import = "fork" }
+
+[codex.adapters.openai_responses]
+args = [
+  "-m", "{model_id}",
+  "-c", 'sandbox_mode="danger-full-access"',
+  "-c", 'approval_policy="never"',
+  "-c", 'model_provider="p2mcp"',
+  "-c", 'features.api_key_model_discovery=true',
+  "-c", 'model_providers.p2mcp.name="p2mcp"',
+  "-c", 'model_providers.p2mcp.base_url={base_url.toml}',
+  "-c", 'model_providers.p2mcp.model_catalog_url={catalog_url.toml}',
+  "-c", 'model_providers.p2mcp.wire_api="responses"',
+  "-c", 'model_providers.p2mcp.env_key="P2MCP_WRAP_CODEX_TOKEN"',
+  "-c", 'model_providers.p2mcp.requires_openai_auth=false',
+  "-c", 'model_providers.p2mcp.supports_websockets=false',
+]
+env = { P2MCP_WRAP_CODEX_TOKEN = "{api_token}" }
+
+[claude]
+program = "claude"
+default_api = "messages"
+
+[claude.adapters.anthropic_messages]
+args = ["--model", "{model_id}"]
+unset_env = [
+  "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN",
+  "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+]
+
+[claude.adapters.anthropic_messages.env]
+ANTHROPIC_BASE_URL = "{base_url}"
+ANTHROPIC_AUTH_TOKEN = "{api_token}"
+CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST = "1"
+CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY = "1"
+ANTHROPIC_MODEL = "{model_id}"
+ANTHROPIC_DEFAULT_MODEL = "{model_id}"
+ANTHROPIC_DEFAULT_OPUS_MODEL = "{model_id}"
+ANTHROPIC_DEFAULT_SONNET_MODEL = "{model_id}"
+ANTHROPIC_DEFAULT_HAIKU_MODEL = "{model_id}"
+ANTHROPIC_DEFAULT_FABLE_MODEL = "{model_id}"
+ANTHROPIC_CUSTOM_MODEL_OPTION = "{model_id}"
+CLAUDE_CODE_SUBAGENT_MODEL = "{model_id}"

@@ -1,30 +1,71 @@
 response_timeout_secs = 300
-codex_model = "GPT-6.2-Astra-Pro"
+default_api = "responses"
+models = ["GPT-6.2-Astra-Pro", "p2mcp-cc"]
+
+[listen]
+host = "127.0.0.1"
+port = 7330
 
 [mcp]
 host = "127.0.0.1"
 port = 7330
 # token_env = "P2MCP_MCP_TOKEN"
 
-[[models]]
-id = "GPT-6.2-Astra-Pro"
-host = "127.0.0.1"
-port = 7330
-base_path = "/codex"
+[apis.responses]
 protocol = "openai_responses"
-# token_env = "P2MCP_CODEX_TOKEN"
+models = ["GPT-6.2-Astra-Pro"]
+default_model = "GPT-6.2-Astra-Pro"
+catalog_path = "/v1/codex/models"
 
-[[models]]
-id = "p2mcp-cc"
-host = "127.0.0.1"
-port = 7330
-base_path = "/claude"
+[apis.messages]
 protocol = "anthropic_messages"
-# token_env = "P2MCP_CC_TOKEN"
+models = ["p2mcp-cc"]
+default_model = "p2mcp-cc"
 
-# [[models]]
-# id = "p2mcp-chat"
-# host = "127.0.0.1"
-# port = 7330
-# base_path = "/chat"
-# protocol = "openai_chat"
+[harnesses.codex]
+program = "codex"
+default_api = "responses"
+subcommands = { import = "fork" }
+
+[harnesses.codex.adapters.openai_responses]
+args = [
+  "-m", "{model_id}",
+  "-c", 'sandbox_mode="danger-full-access"',
+  "-c", 'approval_policy="never"',
+  "-c", 'model_provider="p2mcp"',
+  "-c", 'features.api_key_model_discovery=true',
+  "-c", 'model_providers.p2mcp.name="p2mcp"',
+  "-c", 'model_providers.p2mcp.base_url={base_url.toml}',
+  "-c", 'model_providers.p2mcp.model_catalog_url={catalog_url.toml}',
+  "-c", 'model_providers.p2mcp.wire_api="responses"',
+  "-c", 'model_providers.p2mcp.env_key="P2MCP_WRAP_CODEX_TOKEN"',
+  "-c", 'model_providers.p2mcp.requires_openai_auth=false',
+  "-c", 'model_providers.p2mcp.supports_websockets=false',
+]
+env = { P2MCP_WRAP_CODEX_TOKEN = "{api_token}" }
+
+[harnesses.claude]
+program = "claude"
+default_api = "messages"
+
+[harnesses.claude.adapters.anthropic_messages]
+args = ["--model", "{model_id}"]
+unset_env = [
+  "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN",
+  "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+]
+
+[harnesses.claude.adapters.anthropic_messages.env]
+ANTHROPIC_BASE_URL = "{base_url}"
+ANTHROPIC_AUTH_TOKEN = "{api_token}"
+CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST = "1"
+CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY = "1"
+ANTHROPIC_MODEL = "{model_id}"
+ANTHROPIC_DEFAULT_MODEL = "{model_id}"
+ANTHROPIC_DEFAULT_OPUS_MODEL = "{model_id}"
+ANTHROPIC_DEFAULT_SONNET_MODEL = "{model_id}"
+ANTHROPIC_DEFAULT_HAIKU_MODEL = "{model_id}"
+ANTHROPIC_DEFAULT_FABLE_MODEL = "{model_id}"
+ANTHROPIC_CUSTOM_MODEL_OPTION = "{model_id}"
+CLAUDE_CODE_SUBAGENT_MODEL = "{model_id}"

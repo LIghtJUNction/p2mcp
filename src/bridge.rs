@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     sync::{Arc, Mutex, MutexGuard},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -21,7 +21,8 @@ pub(crate) struct Bridge(Arc<Mutex<State>>);
 
 struct State {
     inboxes: BTreeMap<String, Inbox>,
-    hashes: BTreeMap<String, (String, Uuid)>,
+    hashes: BTreeMap<String, Uuid>,
+    requests: BTreeMap<Uuid, String>,
     next_hash: u64,
 }
 
@@ -30,6 +31,7 @@ impl Default for State {
         Self {
             inboxes: BTreeMap::new(),
             hashes: BTreeMap::new(),
+            requests: BTreeMap::new(),
             next_hash: Uuid::new_v4().as_u64_pair().0,
         }
     }
@@ -37,10 +39,11 @@ impl Default for State {
 
 struct Inbox {
     protocol: Protocol,
+    protocols: BTreeSet<Protocol>,
     configured: bool,
     pending: BTreeMap<Uuid, Pending>,
     buffered: VecDeque<Buffered>,
-    buffered_bytes: usize,
+    request_bytes: usize,
 }
 
 struct Buffered {
@@ -51,10 +54,17 @@ struct Buffered {
 struct Pending {
     session: Session,
     sender: oneshot::Sender<WireReply>,
+    received: Option<Received>,
+}
+
+struct Received {
+    request: Arc<Request>,
+    bytes: usize,
 }
 
 #[derive(Clone, Serialize)]
 pub(crate) struct Session {
+    pub request_id: Uuid,
     pub session_id: Uuid,
     pub model_id: String,
     pub protocol: Protocol,
@@ -85,6 +95,7 @@ pub(crate) struct Request {
 pub(crate) struct ModelStatus {
     model_id: String,
     protocol: Protocol,
+    protocols: Vec<Protocol>,
     configured: bool,
     buffered_requests: usize,
     active_requests: usize,
@@ -108,16 +119,19 @@ impl Bridge {
         let inboxes = &mut state.inboxes;
         for inbox in inboxes.values_mut() {
             inbox.configured = false;
+            inbox.protocols.clear();
         }
         for model in models {
             let inbox = inboxes.entry(model.id.clone()).or_insert_with(|| Inbox {
                 protocol: model.protocol,
+                protocols: BTreeSet::new(),
                 configured: true,
                 pending: BTreeMap::new(),
                 buffered: VecDeque::new(),
-                buffered_bytes: 0,
+                request_bytes: 0,
             });
             inbox.protocol = model.protocol;
+            inbox.protocols.insert(model.protocol);
             inbox.configured = true;
         }
         inboxes.retain(|_, inbox| !inbox.is_empty_and_retired());
@@ -138,28 +152,33 @@ impl Bridge {
     ) -> Result<Waiting, EnqueueError> {
         let mut state = self.state();
         let State {
-            inboxes, next_hash, ..
+            inboxes,
+            requests,
+            next_hash,
+            ..
         } = &mut *state;
         let Some(inbox) = inboxes
             .get_mut(model_id)
-            .filter(|inbox| inbox.configured && inbox.protocol == protocol)
+            .filter(|inbox| inbox.protocols.contains(&protocol))
         else {
             return Err(EnqueueError::Unavailable);
         };
         if inbox.pending.len() >= MAX_ACTIVE_REQUESTS
             || inbox.buffered.len() >= MAX_QUEUE_REQUESTS
-            || inbox.buffered_bytes + bytes > MAX_QUEUE_BYTES
+            || inbox.request_bytes + bytes > MAX_QUEUE_BYTES
         {
             return Err(EnqueueError::Full);
         }
         let session_hash = URL_SAFE_NO_PAD.encode(next_hash.to_be_bytes());
         // The odd increment visits each 64-bit value once, including after wraparound.
         *next_hash = next_hash.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let request_id = Uuid::new_v4();
         let session = Session {
             session_hash,
-            session_id: Uuid::new_v4(),
+            request_id,
+            session_id: request_id,
             model_id: model_id.into(),
-            protocol: inbox.protocol,
+            protocol,
             stream,
             conversation_id,
             received_at: SystemTime::now()
@@ -173,6 +192,7 @@ impl Bridge {
             Pending {
                 session: session.clone(),
                 sender,
+                received: None,
             },
         );
         inbox.buffered.push_back(Buffered {
@@ -183,7 +203,8 @@ impl Bridge {
             },
             bytes,
         });
-        inbox.buffered_bytes += bytes;
+        inbox.request_bytes += bytes;
+        requests.insert(request_id, model_id.into());
         Ok(Waiting {
             bridge: self.clone(),
             session,
@@ -198,6 +219,7 @@ impl Bridge {
             .map(|(id, inbox)| ModelStatus {
                 model_id: id.clone(),
                 protocol: inbox.protocol,
+                protocols: inbox.protocols.iter().copied().collect(),
                 configured: inbox.configured,
                 buffered_requests: inbox.buffered.len(),
                 active_requests: inbox.pending.len(),
@@ -205,7 +227,11 @@ impl Bridge {
             .collect()
     }
 
-    pub fn sessions(&self, model_id: Option<&str>) -> Result<Vec<SessionStatus>> {
+    pub fn sessions(
+        &self,
+        model_id: Option<&str>,
+        conversation_id: Option<&str>,
+    ) -> Result<Vec<SessionStatus>> {
         let state = self.state();
         let inboxes = &state.inboxes;
         if let Some(id) = model_id {
@@ -242,16 +268,27 @@ impl Bridge {
                 }
                 sessions.into_values()
             })
+            .filter(|status| {
+                conversation_id
+                    .is_none_or(|id| status.session.conversation_id.as_deref() == Some(id))
+            })
             .collect();
         sessions.sort_by_key(|status| (status.session.received_at, status.session.session_id));
         Ok(sessions)
     }
 
-    pub fn receive(&self, model_id: &str, session_id: Uuid) -> Result<Request> {
+    pub fn receive(&self, model_id: &str, session_id: Uuid) -> Result<Arc<Request>> {
         let mut state = self.state();
         let Some(inbox) = state.inboxes.get_mut(model_id) else {
             bail!("unknown model ID {model_id}");
         };
+        if let Some(received) = inbox
+            .pending
+            .get(&session_id)
+            .and_then(|pending| pending.received.as_ref())
+        {
+            return Ok(Arc::clone(&received.request));
+        }
         let queued = inbox
             .buffered
             .iter()
@@ -261,8 +298,16 @@ impl Bridge {
             bail!("no buffered harness request for {model_id} ({session_id})");
         };
 
-        inbox.buffered_bytes -= bytes;
         request.active = inbox.pending.contains_key(&session_id);
+        let request = Arc::new(request);
+        if let Some(pending) = inbox.pending.get_mut(&session_id) {
+            pending.received = Some(Received {
+                request: Arc::clone(&request),
+                bytes,
+            });
+        } else {
+            inbox.request_bytes -= bytes;
+        }
         state.prune(&request.session);
         Ok(request)
     }
@@ -299,12 +344,12 @@ impl Bridge {
             state
                 .hashes
                 .entry(session.session_hash.clone())
-                .or_insert_with(|| (session.model_id.clone(), session.session_id));
+                .or_insert(session.session_id);
         }
         session.session_hash.clone()
     }
 
-    pub fn resolve_hash(&self, hash: &str) -> Result<(String, Uuid)> {
+    pub fn resolve_hash(&self, hash: &str) -> Result<Uuid> {
         self.state()
             .hashes
             .get(hash)
@@ -312,13 +357,24 @@ impl Bridge {
             .context("unknown or expired session_hash; use list_sessions")
     }
 
+    pub fn request_model(&self, request_id: Uuid) -> Result<String> {
+        self.state()
+            .requests
+            .get(&request_id)
+            .cloned()
+            .with_context(|| format!("no active or buffered harness request ({request_id})"))
+    }
+
     fn remove(&self, session: &Session) -> Option<Pending> {
         let mut state = self.state();
-        let pending = state
-            .inboxes
-            .get_mut(&session.model_id)?
-            .pending
-            .remove(&session.session_id);
+        let inbox = state.inboxes.get_mut(&session.model_id)?;
+        let pending = inbox.pending.remove(&session.session_id);
+        if let Some(received) = pending
+            .as_ref()
+            .and_then(|pending| pending.received.as_ref())
+        {
+            inbox.request_bytes -= received.bytes;
+        }
         state.prune(session);
         pending
     }
@@ -338,6 +394,7 @@ impl State {
     fn prune(&mut self, session: &Session) {
         if !self.session_exists(session) {
             self.hashes.remove(&session.session_hash);
+            self.requests.remove(&session.request_id);
         }
         if self
             .inboxes

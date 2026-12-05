@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env,
     fs::{self, File, OpenOptions, TryLockError},
     path::{Path, PathBuf},
@@ -33,7 +33,8 @@ type Routes = BTreeMap<Address, Router>;
 
 #[derive(Default)]
 struct ApiListener {
-    models: BTreeMap<String, Protocol>,
+    models: BTreeMap<String, BTreeSet<Protocol>>,
+    catalog_paths: BTreeSet<String>,
     token: Option<HeaderValue>,
 }
 
@@ -126,19 +127,33 @@ impl Server {
                 .entry(((listener.host, listener.port), model.base_path.clone()))
                 .or_insert_with(|| ApiListener {
                     models: BTreeMap::new(),
+                    catalog_paths: BTreeSet::new(),
                     token: token.clone(),
                 });
             ensure!(
                 group.token == token,
                 "models with the same listener and base_path must use the same API token"
             );
-            group.models.insert(model.id.clone(), model.protocol);
+            group
+                .models
+                .entry(model.id.clone())
+                .or_default()
+                .insert(model.protocol);
+            if let Some(path) = &model.catalog_path {
+                group.catalog_paths.insert(path.clone());
+            }
         }
 
         let mut routes = Routes::new();
         for ((address, prefix), group) in groups {
             let api = http::with_token(
-                http::router(self.bridge.clone(), group.models, timeout),
+                http::router(
+                    self.bridge.clone(),
+                    group.models,
+                    group.catalog_paths,
+                    config.catalog_api,
+                    timeout,
+                ),
                 group.token,
             );
             let router = routes.entry(address).or_default();

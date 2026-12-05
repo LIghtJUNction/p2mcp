@@ -1,4 +1,5 @@
 use anyhow::{Result, anyhow, bail, ensure};
+use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use zconv::{
@@ -8,14 +9,14 @@ use zconv::{
     json::Token,
     sse,
     stream::{
-        ActiveItem, Event, EventEncoderBuffers, EventEncoderState, EventKind, EventText, Status,
-        StreamConfig, StreamContext, Usage,
+        ActiveItem, BufferKind, Event, EventEncoderBuffers, EventEncoderState, EventKind,
+        EventText, FinishReason, Key, Status, StreamConfig, StreamContext, Usage,
     },
 };
 
 use crate::{bridge::Session, config::MAX_BODY_BYTES};
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Protocol {
     OpenaiResponses,
@@ -51,6 +52,14 @@ impl Protocol {
     }
 }
 
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: serde_json::Map<String, Value>,
+}
+
 pub(crate) struct WireReply {
     pub content_type: &'static str,
     pub body: Vec<u8>,
@@ -60,28 +69,36 @@ impl WireReply {
     pub fn new(
         session: &Session,
         text: Option<String>,
+        tool_calls: Option<Vec<ToolCall>>,
         response_json: Option<Value>,
         response_sse: Option<String>,
     ) -> Result<Self> {
-        let body = match (text, response_json, response_sse, session.stream) {
-            (Some(text), None, None, true) => text_stream(session, &text)?,
-            (Some(text), None, None, false) => text_json(session, &text)?,
-            (None, Some(response), None, false) => {
+        let body = match (
+            text,
+            tool_calls,
+            response_json,
+            response_sse,
+            session.stream,
+        ) {
+            (Some(text), None, None, None, true) => text_stream(session, &text)?,
+            (Some(text), None, None, None, false) => text_json(session, &text)?,
+            (None, Some(calls), None, None, _) => tool_reply(session, &calls)?,
+            (None, None, Some(response), None, false) => {
                 ensure!(response.is_object(), "response_json must be a JSON object");
                 let payload = serde_json::to_vec(&response)?;
-                convert_json(session, session.protocol.codec(), &payload)?
+                convert_json(session, session.protocol.codec(), &payload, 1)?
             }
-            (None, None, Some(sse), true) => {
+            (None, None, None, Some(sse), true) => {
                 validate_sse(session.protocol, sse.as_bytes())?;
                 sse.into_bytes()
             }
-            (None, Some(_), None, true) => {
+            (None, None, Some(_), None, true) => {
                 bail!("harness requested streaming; use response_sse or text")
             }
-            (None, None, Some(_), false) => {
+            (None, None, None, Some(_), false) => {
                 bail!("harness requested JSON; use response_json or text")
             }
-            _ => bail!("provide exactly one of text, response_json, or response_sse"),
+            _ => bail!("provide exactly one of text, tool_calls, response_json, or response_sse"),
         };
         Ok(Self {
             content_type: if session.stream {
@@ -91,6 +108,88 @@ impl WireReply {
             },
             body,
         })
+    }
+}
+
+fn tool_reply(session: &Session, calls: &[ToolCall]) -> Result<Vec<u8>> {
+    ensure!(!calls.is_empty(), "tool_calls must not be empty");
+    let mut ids = std::collections::BTreeSet::new();
+    for call in calls {
+        ensure!(
+            !call.id.is_empty() && !call.name.is_empty(),
+            "tool call id and name must not be empty"
+        );
+        ensure!(ids.insert(&call.id), "tool call IDs must be unique");
+    }
+    if session.stream {
+        let mut payload = Vec::new();
+        let mut events = vec![Event {
+            kind: EventKind::Begin,
+            ..Event::EMPTY
+        }];
+        for (index, call) in calls.iter().enumerate() {
+            let arguments = serde_json::to_vec(&call.arguments)?;
+            let id = append_span(&mut payload, call.id.as_bytes());
+            let name = append_span(&mut payload, call.name.as_bytes());
+            let arguments = append_span(&mut payload, &arguments);
+            events.push(Event {
+                kind: EventKind::ToolComplete,
+                key: Key {
+                    choice: 0,
+                    index: u32::try_from(index)?,
+                    part: 0,
+                },
+                a: id,
+                b: name,
+                c: arguments,
+                ..Event::EMPTY
+            });
+        }
+        events.extend([
+            Event {
+                kind: EventKind::ChoiceEnd,
+                reason: FinishReason::ToolCalls,
+                ..Event::EMPTY
+            },
+            Event {
+                kind: EventKind::Finish,
+                ..Event::EMPTY
+            },
+        ]);
+        encode_stream(session, &payload, &events, calls.len())
+    } else {
+        let calls = calls.iter().map(|call| {
+            Ok(json!({
+                "id": call.id,
+                "type": "function",
+                "function": {"name": call.name, "arguments": serde_json::to_string(&call.arguments)?},
+            }))
+        }).collect::<Result<Vec<_>>>()?;
+        let response = json!({
+            "id": response_id(session), "object": "chat.completion",
+            "created": session.received_at, "model": session.model_id,
+            "choices": [{"index": 0, "message": {
+                "role": "assistant", "content": null, "tool_calls": calls,
+            }, "finish_reason": "tool_calls"}],
+            "usage": if session.protocol == Protocol::AnthropicMessages { json!({"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}) } else { Value::Null },
+        });
+        convert_json(
+            session,
+            zconv::Protocol::OpenAiChat,
+            &serde_json::to_vec(&response)?,
+            calls.len(),
+        )
+    }
+}
+
+fn append_span(payload: &mut Vec<u8>, bytes: &[u8]) -> EventText {
+    let offset = payload.len();
+    payload.extend_from_slice(bytes);
+    EventText {
+        offset,
+        length: bytes.len(),
+        present: true,
+        ..EventText::default()
     }
 }
 
@@ -104,22 +203,31 @@ fn text_json(session: &Session, text: &str) -> Result<Vec<u8>> {
         "id": id, "object": "chat.completion", "model": session.model_id,
         "created": session.received_at,
         "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
-        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        "usage": if session.protocol == Protocol::AnthropicMessages { json!({"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}) } else { Value::Null },
     });
     convert_json(
         session,
         zconv::Protocol::OpenAiChat,
         &serde_json::to_vec(&completion)?,
+        1,
     )
 }
 
-fn convert_json(session: &Session, source: zconv::Protocol, payload: &[u8]) -> Result<Vec<u8>> {
+fn convert_json(
+    session: &Session,
+    source: zconv::Protocol,
+    payload: &[u8],
+    item_count: usize,
+) -> Result<Vec<u8>> {
     ensure!(
         payload.len() <= MAX_BODY_BYTES,
         "JSON response exceeds byte limit"
     );
     let id = response_id(session);
-    let item_id = format!("msg_{}", session.session_id.simple());
+    let item_ids: Vec<_> = (0..item_count)
+        .map(|index| format!("msg_{}_{index}", session.session_id.simple()))
+        .collect();
+    let item_refs: Vec<_> = item_ids.iter().map(String::as_str).collect();
     let options = Options {
         policy: Policy {
             drop_metadata: source != session.protocol.codec(),
@@ -129,20 +237,22 @@ fn convert_json(session: &Session, source: zconv::Protocol, payload: &[u8]) -> R
             response_id: Some(&id),
             model: Some(&session.model_id),
             created: Some(session.received_at),
-            item_ids: &[&item_id],
+            item_ids: &item_refs,
             ..Context::default()
         },
         ..Options::default()
     };
     let mut tokens = vec![Token::EMPTY; 256];
     let mut records = vec![Record::EMPTY; 32];
+    let mut scratch = Vec::new();
+    let mut nested_tokens = vec![Token::EMPTY; 256];
     let mut output = vec![0; payload.len().max(1024)];
     loop {
         let workspace = Workspace {
             tokens: &mut tokens,
             records: &mut records,
-            scratch: &mut [],
-            nested_tokens: &mut [],
+            scratch: &mut scratch,
+            nested_tokens: &mut nested_tokens,
         };
         match zconv::convert(
             source.into(),
@@ -162,6 +272,10 @@ fn convert_json(session: &Session, source: zconv::Protocol, payload: &[u8]) -> R
                     needed.max(tokens.len() * 2).min(payload.len()),
                     Token::EMPTY,
                 );
+                nested_tokens.resize(tokens.len(), Token::EMPTY);
+            }
+            Err(zconv::Error::ScratchTooSmall { needed }) if needed <= MAX_BODY_BYTES => {
+                scratch.resize(needed, 0);
             }
             Err(zconv::Error::IrTooSmall { needed }) if needed <= 256 => {
                 records.resize(needed.max(records.len() * 2).min(256), Record::EMPTY);
@@ -184,29 +298,6 @@ fn response_id(session: &Session) -> String {
 }
 
 fn text_stream(session: &Session, text: &str) -> Result<Vec<u8>> {
-    ensure!(
-        text.len() <= MAX_BODY_BYTES,
-        "text reply exceeds byte limit"
-    );
-    let id = response_id(session);
-    let prefix = format!("msg_{}_", session.session_id.simple());
-    let usage = Usage {
-        input: Some(0),
-        output: Some(0),
-        total: Some(0),
-        ..Usage::default()
-    };
-    let context = StreamContext {
-        response_id: Some(&id),
-        model: Some(&session.model_id),
-        created: Some(session.received_at),
-        item_id_prefix: Some(&prefix),
-        initial_usage: usage,
-        ..StreamContext::default()
-    };
-    let mut config = StreamConfig::new(zconv::Protocol::OpenAiChat, session.protocol.codec());
-    config.context = context;
-    let mut encoder = EventEncoderState::new(config).map_err(|error| anyhow!(error))?;
     let mut events = vec![
         Event {
             kind: EventKind::Begin,
@@ -234,11 +325,6 @@ fn text_stream(session: &Session, text: &str) -> Result<Vec<u8>> {
             ..Event::EMPTY
         },
         Event {
-            kind: EventKind::Usage,
-            usage,
-            ..Event::EMPTY
-        },
-        Event {
             kind: EventKind::ChoiceEnd,
             ..Event::EMPTY
         },
@@ -247,24 +333,82 @@ fn text_stream(session: &Session, text: &str) -> Result<Vec<u8>> {
             ..Event::EMPTY
         },
     ]);
-    let mut aggregate = vec![0; text.len() + 1024];
-    let mut output = vec![0; (text.len() + 4096).min(MAX_BODY_BYTES)];
+    encode_stream(session, text.as_bytes(), &events, 1)
+}
+
+fn encode_stream(
+    session: &Session,
+    payload: &[u8],
+    events: &[Event],
+    slots: usize,
+) -> Result<Vec<u8>> {
+    ensure!(
+        payload.len() <= MAX_BODY_BYTES,
+        "streaming reply exceeds byte limit"
+    );
+    let id = response_id(session);
+    let prefix = format!("msg_{}_", session.session_id.simple());
+    let context = StreamContext {
+        response_id: Some(&id),
+        model: Some(&session.model_id),
+        created: Some(session.received_at),
+        item_id_prefix: Some(&prefix),
+        // Unknown OpenAI usage must not reset the client's local context estimate.
+        initial_usage: if session.protocol == Protocol::AnthropicMessages {
+            Usage {
+                input: Some(0),
+                output: Some(0),
+                total: Some(0),
+                ..Usage::default()
+            }
+        } else {
+            Usage::default()
+        },
+        ..StreamContext::default()
+    };
+    let mut config = StreamConfig::new(zconv::Protocol::OpenAiChat, session.protocol.codec());
+    config.context = context;
+    let mut encoder = EventEncoderState::new(config).map_err(|error| anyhow!(error))?;
+    let mut tokens = vec![Token::EMPTY; 256];
+    let mut items = vec![ActiveItem::EMPTY; slots];
+    let mut checkpoints = vec![ActiveItem::EMPTY; slots];
+    let mut aggregate = vec![0; (payload.len() + 1024).min(MAX_BODY_BYTES)];
+    let mut output = vec![0; (payload.len() + 4096).min(MAX_BODY_BYTES)];
     loop {
         let buffers = EventEncoderBuffers {
-            tokens: &mut [],
-            items: &mut [ActiveItem::EMPTY; 1],
-            checkpoints: &mut [ActiveItem::EMPTY; 1],
+            tokens: &mut tokens,
+            items: &mut items,
+            checkpoints: &mut checkpoints,
             aggregate: &mut aggregate,
         };
-        match encoder.encode(context, text.as_bytes(), &events, buffers, &mut output) {
+        match encoder.encode(context, payload, events, buffers, &mut output) {
             Ok(written) => {
                 output.truncate(written);
                 return Ok(output);
             }
+            Err(Status::NeedBuffer { buffer, needed, .. }) if needed <= MAX_BODY_BYTES => {
+                match buffer {
+                    BufferKind::Pending => {
+                        output.resize(needed.max(output.len() * 2).min(MAX_BODY_BYTES), 0)
+                    }
+                    BufferKind::Tokens => tokens.resize(
+                        needed.max(tokens.len() * 2).min(MAX_BODY_BYTES),
+                        Token::EMPTY,
+                    ),
+                    BufferKind::Aggregate => {
+                        aggregate.resize(needed.max(aggregate.len() * 2).min(MAX_BODY_BYTES), 0)
+                    }
+                    BufferKind::Items => {
+                        items.resize(needed, ActiveItem::EMPTY);
+                        checkpoints.resize(needed, ActiveItem::EMPTY);
+                    }
+                    _ => bail!("could not encode streaming reply: missing {buffer:?} buffer"),
+                }
+            }
             Err(Status::NeedOutput) if output.len() < MAX_BODY_BYTES => {
                 output.resize((output.len() * 2).min(MAX_BODY_BYTES), 0);
             }
-            Err(status) => bail!("could not encode streaming text reply: {status:?}"),
+            Err(status) => bail!("could not encode streaming reply: {status:?}"),
         }
     }
 }
@@ -297,6 +441,22 @@ fn validate_sse(protocol: Protocol, mut input: &[u8]) -> Result<()> {
                 let value: Value = serde_json::from_slice(content)?;
                 ensure!(value.is_object(), "SSE data must be a JSON object");
                 let kind = value.get("type").and_then(Value::as_str);
+                if protocol == Protocol::OpenaiResponses
+                    && (kind == Some("response.completed")
+                        || (kind == Some("response.incomplete")
+                            && value
+                                .pointer("/response/incomplete_details/reason")
+                                .and_then(Value::as_str)
+                                == Some("interrupted")))
+                {
+                    ensure!(
+                        value
+                            .pointer("/response/id")
+                            .and_then(Value::as_str)
+                            .is_some(),
+                        "Responses completion event requires a string response.id"
+                    );
+                }
                 match protocol {
                     Protocol::OpenaiResponses => matches!(
                         kind,
