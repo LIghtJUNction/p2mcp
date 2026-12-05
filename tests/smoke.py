@@ -138,7 +138,8 @@ protocol = "openai_chat"
                     return result["structuredContent"]
 
                 def sessions(model):
-                    return tool("list_sessions", {"model_id": model})["sessions"]
+                    listed = tool("list_sessions", {"model_id": model})["sessions"]
+                    return [session for session in listed if session["active"]]
 
                 wait_for(lambda: request(mcp_port, "/mcp")[0] == 401)
                 start_mcp(http)
@@ -148,7 +149,7 @@ protocol = "openai_chat"
                 assert request(codex_port, "/v1/responses", {"model": "p2mcp-cc"}, codex_auth)[0] == 404
                 models = tool("list_models", send=stdio)["models"]
                 assert {model["model_id"] for model in models} == {"GPT-6.2-Astra-Pro", "p2mcp-codex-alt", "p2mcp-cc", "p2mcp-chat"}
-                tool("respond", {"model_id": "GPT-6.2-Astra-Pro", "text": "no"}, error="no active harness request")
+                tool("respond", {"model_id": "GPT-6.2-Astra-Pro", "text": "no"}, error="both model_id and session_id")
 
                 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
                     for model, port, path, request_key, terminal in [
@@ -163,12 +164,18 @@ protocol = "openai_chat"
                                 "model": model, request_key: messages, "stream": streaming,
                             }, {"X-P2MCP-Conversation-Id": "thread-one", **codex_auth})
                             active = wait_for(lambda: sessions(model))
-                            queued = tool("receive", {"model_id": model}, send=stdio)["requests"]
+                            target = {"model_id": model, "session_id": active[0]["session_id"]}
+                            received = tool("receive", target, send=stdio)
+                            queued = received["requests"]
                             assert len(queued) == 1 and queued[0]["active"], queued
                             assert queued[0]["conversation_id"] == "thread-one"
                             assert queued[0]["request"][request_key] == messages
                             assert queued[0]["session_id"] == active[0]["session_id"]
-                            tool("respond", {"model_id": model, "session_id": active[0]["session_id"], "text": "hello 世界"})
+                            handle = received["session_hash"]
+                            assert len(handle) == 11
+                            reply = tool("respond", {"session_hash": handle, "text": "hello 世界"})
+                            assert reply["session_hash"] == handle and reply["delivered"]
+                            tool("respond", {"session_hash": handle, "text": "duplicate"}, error="expired session_hash")
                             status, body = pending.result()
                             assert status == 200 and "hello" in body, (status, body)
                             if streaming:
@@ -179,25 +186,38 @@ protocol = "openai_chat"
                     first = pool.submit(request, chat_port, "/v1/chat/completions", {
                         "model": "p2mcp-chat", "messages": [{"role": "user", "content": "first"}],
                     })
-                    wait_for(lambda: sessions("p2mcp-chat"))
+                    first_session = wait_for(lambda: sessions("p2mcp-chat"))[0]
+                    first_target = {"model_id": "p2mcp-chat", "session_id": first_session["session_id"]}
                     second = pool.submit(request, chat_port, "/v1/chat/completions", {
                         "model": "p2mcp-chat", "stream": True,
                         "messages": [{"role": "user", "content": "second"}],
                     })
                     wait_for(lambda: len(sessions("p2mcp-chat")) == 2)
-                    queued = tool("receive", {"model_id": "p2mcp-chat"})["requests"]
-                    assert [item["request"]["messages"][0]["content"] for item in queued] == ["first", "second"]
-                    tool("respond", {"model_id": "p2mcp-chat", "text": "ambiguous"}, error="multiple active")
+                    second_session = next(item for item in sessions("p2mcp-chat")
+                                          if item["session_id"] != first_session["session_id"])
+                    second_target = {"model_id": "p2mcp-chat", "session_id": second_session["session_id"]}
+                    tool("receive", {"model_id": "p2mcp-cc", "session_id": first_session["session_id"]},
+                         error="no buffered harness request")
+                    tool("respond", {"model_id": "p2mcp-cc", "session_id": first_session["session_id"], "text": "wrong model"},
+                         error="no active harness request")
+                    tool("receive", {"model_id": "p2mcp-chat"}, error="both model_id and session_id")
                     native_sse = 'data: {"choices":[{"delta":{"content":"native SSE"}}]}\n\ndata: [DONE]\n\n'
-                    target = {"model_id": "p2mcp-chat", "session_id": queued[1]["session_id"]}
-                    tool("respond", {**target, "response_sse": "data: {}\n\n"}, error="terminal event")
-                    tool("respond", {**target, "response_sse": native_sse})
+                    tool("respond", {**second_target, "response_sse": "data: {}\n\n"}, error="terminal event")
+                    sent = tool("respond", {**second_target, "response_sse": native_sse})
                     assert native_sse in second.result()[1]
+                    messages = tool("receive", {"session_hash": sent["session_hash"]})["requests"]
+                    assert messages[0]["request"]["messages"][0]["content"] == "second"
+                    assert not messages[0]["active"]
+                    tool("receive", {"session_hash": sent["session_hash"]}, error="expired session_hash")
+
+                    first_received = tool("receive", first_target)
+                    assert first_received["requests"][0]["request"]["messages"][0]["content"] == "first"
+                    tool("receive", first_target, error="no buffered harness request")
                     native_json = {
                         "id": "chatcmpl_native", "object": "chat.completion", "created": 1, "model": "p2mcp-chat",
                         "choices": [{"index": 0, "message": {"role": "assistant", "content": "native JSON"}, "finish_reason": "stop"}],
                     }
-                    tool("respond", {"model_id": "p2mcp-chat", "response_json": native_json})
+                    tool("respond", {"session_hash": first_received["session_hash"], "response_json": native_json})
                     assert json.loads(first.result()[1]) == native_json
 
                 connection = HTTPConnection("127.0.0.1", chat_port, timeout=5)
@@ -209,9 +229,12 @@ protocol = "openai_chat"
                 response.close()
                 connection.close()
                 wait_for(lambda: not sessions("p2mcp-chat"), timeout=2)
-                queued = tool("receive", {"model_id": "p2mcp-chat"})["requests"]
+                inactive = tool("list_sessions", {"model_id": "p2mcp-chat"})["sessions"]
+                assert len(inactive) == 1 and inactive[0]["buffered"] and not inactive[0]["active"]
+                target = {"model_id": "p2mcp-chat", "session_id": inactive[0]["session_id"]}
+                queued = tool("receive", target)["requests"]
                 assert len(queued) == 1 and not queued[0]["active"]
-                tool("respond", {"model_id": "p2mcp-chat", "session_id": queued[0]["session_id"], "text": "late"}, error="no active harness request")
+                tool("respond", {**target, "text": "late"}, error="no active harness request")
 
                 if real_harnesses:
                     verify_harnesses(binary, config, directory, cc_port, sessions, tool)
@@ -284,10 +307,11 @@ def verify_reload(binary, config, bridge, env, chat_port, mcp_port, sessions, to
         wait_for(lambda: "new-chat" in request(next_port, "/v1/models")[1])
         models = {model["model_id"]: model for model in tool("list_models")["models"]}
         assert models["new-chat"]["configured"] and not models["p2mcp-chat"]["configured"]
-        queued = tool("receive", {"model_id": "p2mcp-chat"})["requests"]
+        received = tool("receive", {"model_id": "p2mcp-chat", "session_id": session["session_id"]})
+        queued = received["requests"]
         assert len(queued) == 1 and queued[0]["session_id"] == session["session_id"]
         assert queued[0]["active"]
-        tool("respond", {"model_id": "p2mcp-chat", "session_id": session["session_id"], "text": "after reload"})
+        tool("respond", {"session_hash": received["session_hash"], "text": "after reload"})
         assert "after reload" in old_reply.result()[1]
         assert "p2mcp-chat" not in {model["model_id"] for model in tool("list_models")["models"]}
         assert bridge.poll() is None and bridge.pid == pid

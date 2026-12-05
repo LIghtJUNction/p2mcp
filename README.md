@@ -47,7 +47,7 @@ MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp�
 
 监听器可用 `token_env` 引用环境变量。配置后客户端发送 `Authorization: Bearer <token>` 或 `x-api-key`。若要从其他机器访问，给监听器设定可访问的网络地址和令牌，通过 HTTPS 反向代理访问。
 
-配置文件保存后，p2mcp 会重新读取模型、协议、超时和监听地址。配置有语法错误或新端口暂时无法绑定时，现有配置会继续服务。已经接收的请求保留接收时的协议和超时，即使修改了模型 ID 或端口，仍可用原来的 `model_id` 和 `session_id` 回复。被移除的模型在队列和活跃请求清空前仍会出现在 `list_models`，其中 `configured` 为 `false`。
+配置文件保存后，p2mcp 会重新读取模型、协议、超时和监听地址。配置有语法错误或新端口暂时无法绑定时，现有配置会继续服务。已经接收的请求保留接收时的协议和超时，即使修改了模型 ID 或端口，仍可用原来的 `model_id` 和 `session_id`，或已取得的 `session_hash` 回复。被移除的模型在队列和活跃请求清空前仍会出现在 `list_models`，其中 `configured` 为 `false`。
 
 ## 接入 harness
 
@@ -81,9 +81,9 @@ claude --model sonnet
 | 工具 | 入参 | 行为 |
 | --- | --- | --- |
 | `list_models` | 无 | 返回模型 ID、协议、积压数和活跃请求数 |
-| `list_sessions` | 可选 `model_id` | 返回仍在等待响应的 harness 请求 |
-| `receive` | `model_id` | 按到达顺序取走该模型积压的请求，包含原始请求 JSON |
-| `respond` | `model_id`、可选 `session_id`，以及下列一种响应 | 把响应交给正在等待的 harness 请求 |
+| `list_sessions` | 可选 `model_id` | 枚举活跃或仍有缓冲的请求，含 `model_id`、`session_id`、`active` 和 `buffered` |
+| `receive` | `model_id` 和 `session_id`，或 `session_hash` | 取走该请求的原始 JSON，返回短哈希 |
+| `respond` | `model_id` 和 `session_id`，或 `session_hash`，再加下列一种响应 | 把响应交给该活跃请求，返回短哈希 |
 
 `respond` 接受以下三种响应形式。
 
@@ -91,7 +91,13 @@ claude --model sonnet
 - `response_json` 发送原生完整 JSON 对象，用于非流式请求。
 - `response_sse` 发送原生完整 SSE 帧串，用于流式请求。包含协议的终止事件，每帧以空行结束。
 
-`session_id` 标识单次模型请求。有多个活跃请求时必须指定它。无活跃请求、目标已超时或已回复时，`respond` 返回 MCP 工具错误。p2mcp 可从 harness 的会话请求头读取 `conversation_id`，自定义客户端也可传 `X-P2MCP-Conversation-Id`。MCP 可以用它关联跨轮次的请求。
+`session_id` 标识单次模型请求。首次调用 `receive` 或 `respond` 时，传入 `list_sessions` 枚举出的匹配 ID。例如：
+
+```json
+{"model_id":"GPT-6.2-Astra-Pro","session_id":"89b13d6e-a71f-4e58-a1ba-bda7268d35de"}
+```
+
+成功后返回 11 字符的 `session_hash`。同一个请求的后续调用只需传短哈希和工具需要的其他参数，例如给 `respond` 传 `{"session_hash":"QkUjpfUTjLg","text":"收到"}`。请求结束且缓冲已取走后，短哈希失效。超时、断开或已回复的请求不能再次回复。p2mcp 可从 harness 的会话请求头读取 `conversation_id`，自定义客户端也可传 `X-P2MCP-Conversation-Id`。MCP 可以用它关联跨轮次的请求。
 
 缓冲区在进程内维护。harness 断开或超时后，未取走的请求仍可由 `receive` 读到，并标记 `active: false`。超时由 `response_timeout_secs` 控制，默认 300 秒。每个模型最多积压 64 条请求和 16 MiB 请求体，最多 32 个请求同时等待。单个请求体上限为 4 MiB。缓冲区满时，新请求收到 HTTP 429，已积压的请求仍可读取。
 
