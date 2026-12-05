@@ -1,4 +1,8 @@
-use std::{env, time::Duration};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, ensure};
 use axum::http::HeaderValue;
@@ -41,6 +45,21 @@ pub(crate) struct Model {
 }
 
 impl Config {
+    pub fn load(path: &Path) -> Result<Self> {
+        let source =
+            fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        toml::from_str(&source).with_context(|| format!("parsing {}", path.display()))
+    }
+
+    pub fn user_path() -> Result<PathBuf> {
+        let base = env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| env::home_dir().map(|home| home.join(".config")))
+            .context("could not locate user config directory; pass --config")?;
+        Ok(base.join("p2mcp/p2mcp.toml"))
+    }
+
     pub fn validate(&self, stdio: bool) -> Result<Duration> {
         ensure!(
             stdio || self.mcp.is_some(),

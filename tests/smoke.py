@@ -89,6 +89,7 @@ token_env = "P2MCP_SMOKE_TOKEN"
 id = "p2mcp-codex"
 port = {codex_port}
 protocol = "openai_responses"
+token_env = "P2MCP_SMOKE_TOKEN"
 [[models]]
 id = "p2mcp-cc"
 port = {cc_port}
@@ -132,8 +133,9 @@ protocol = "openai_chat"
                 wait_for(lambda: request(mcp_port, "/mcp")[0] == 401)
                 start_mcp(http)
                 start_mcp(stdio)
-                assert request(codex_port, "/v1/models")[0] == 200
-                assert request(codex_port, "/v1/responses", {"model": "p2mcp-cc"})[0] == 404
+                codex_auth = {"Authorization": "Bearer local-smoke"}
+                assert request(codex_port, "/v1/models", headers=codex_auth)[0] == 200
+                assert request(codex_port, "/v1/responses", {"model": "p2mcp-cc"}, codex_auth)[0] == 404
                 models = tool("list_models", send=stdio)["models"]
                 assert {model["model_id"] for model in models} == {"p2mcp-codex", "p2mcp-cc", "p2mcp-chat"}
                 tool("respond", {"model_id": "p2mcp-codex", "text": "no"}, error="no active harness request")
@@ -149,7 +151,7 @@ protocol = "openai_chat"
                             messages = prompt if request_key == "input" else [{"role": "user", "content": prompt}]
                             pending = pool.submit(request, port, path, {
                                 "model": model, request_key: messages, "stream": streaming,
-                            }, {"X-P2MCP-Conversation-Id": "thread-one"})
+                            }, {"X-P2MCP-Conversation-Id": "thread-one", **codex_auth})
                             active = wait_for(lambda: sessions(model))
                             queued = tool("receive", {"model_id": model}, send=stdio)["requests"]
                             assert len(queued) == 1 and queued[0]["active"], queued
@@ -202,7 +204,7 @@ protocol = "openai_chat"
                 tool("respond", {"model_id": "p2mcp-chat", "session_id": queued[0]["session_id"], "text": "late"}, error="no active harness request")
 
                 if real_harnesses:
-                    verify_harnesses(directory, codex_port, cc_port, sessions, tool)
+                    verify_harnesses(binary, config, directory, cc_port, sessions, tool)
             finally:
                 bridge.stdin.close()
                 try:
@@ -214,17 +216,11 @@ protocol = "openai_chat"
             assert bridge.returncode == 0, bridge.returncode
 
 
-def verify_harnesses(directory, codex_port, cc_port, sessions, tool):
+def verify_harnesses(binary, config, directory, cc_port, sessions, tool):
     codex = [
-        "codex", "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral",
-        "--skip-git-repo-check", "--sandbox", "read-only", "-m", "p2mcp-codex",
-        "-c", 'model_provider="p2mcp"',
-        "-c", 'model_providers.p2mcp.name="p2mcp"',
-        "-c", f'model_providers.p2mcp.base_url="http://127.0.0.1:{codex_port}/v1"',
-        "-c", 'model_providers.p2mcp.wire_api="responses"',
-        "-c", 'model_providers.p2mcp.env_key="P2MCP_SMOKE_TOKEN"',
-        "-c", "model_providers.p2mcp.supports_websockets=false",
-        "Reply OK",
+        binary, "--config", str(config), "wrap", "codex",
+        "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral",
+        "--skip-git-repo-check", "--sandbox", "read-only", "Reply OK",
     ]
     claude = [
         "claude", "--bare", "--strict-mcp-config", "--no-session-persistence",

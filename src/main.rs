@@ -3,12 +3,13 @@ mod config;
 mod http;
 mod mcp;
 mod wire;
+mod wrap;
 
-use std::{collections::BTreeMap, fs, net::SocketAddr, path::PathBuf};
+use std::{collections::BTreeMap, ffi::OsString, net::SocketAddr, path::PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use axum::{Router, http::HeaderValue};
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use rmcp::{ServiceExt, transport};
 use tokio::{net::TcpListener, signal, task::JoinSet};
 
@@ -18,11 +19,36 @@ use crate::{bridge::Bridge, config::Config, mcp::Mcp, wire::Protocol};
 #[command(version, about)]
 struct Args {
     /// Path to the TOML configuration.
-    #[arg(short, long, default_value = "p2mcp.toml")]
-    config: PathBuf,
+    #[arg(short, long)]
+    config: Option<PathBuf>,
     /// Also expose MCP on stdin/stdout and exit when that client disconnects.
     #[arg(long)]
     stdio: bool,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Launch a harness pointed at a configured p2mcp model.
+    Wrap {
+        #[command(subcommand)]
+        harness: Harness,
+    },
+}
+
+#[derive(Subcommand)]
+enum Harness {
+    /// Launch Codex with the p2mcp-codex model and forward its arguments.
+    #[command(disable_help_flag = true)]
+    Codex {
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            value_name = "CODEX_ARGS"
+        )]
+        args: Vec<OsString>,
+    },
 }
 
 #[derive(Default)]
@@ -31,13 +57,26 @@ struct ApiListener {
     token: Option<HeaderValue>,
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     let args = Args::parse();
-    let path = args.config.display();
-    let source = fs::read_to_string(&args.config).with_context(|| format!("reading {path}"))?;
-    let config: Config = toml::from_str(&source).with_context(|| format!("parsing {path}"))?;
-    let timeout = config.validate(args.stdio)?;
+    match args.command {
+        Some(Command::Wrap {
+            harness: Harness::Codex { args: codex_args },
+        }) => {
+            ensure!(!args.stdio, "--stdio applies to the p2mcp server");
+            let path = args.config.map_or_else(Config::user_path, Ok)?;
+            wrap::codex(Config::load(&path)?, codex_args)
+        }
+        None => {
+            let path = args.config.unwrap_or_else(|| PathBuf::from("p2mcp.toml"));
+            run_server(Config::load(&path)?, args.stdio)
+        }
+    }
+}
+
+#[tokio::main]
+async fn run_server(config: Config, stdio: bool) -> Result<()> {
+    let timeout = config.validate(stdio)?;
     let bridge = Bridge::new(&config.models)?;
     let mut groups = BTreeMap::<(String, u16), ApiListener>::new();
     for model in &config.models {
@@ -84,7 +123,7 @@ async fn main() -> Result<()> {
     }
 
     let stdio = async {
-        if !args.stdio {
+        if !stdio {
             return std::future::pending().await;
         }
         Mcp::new(bridge)

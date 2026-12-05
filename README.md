@@ -49,23 +49,16 @@ MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp�
 
 ## 接入 harness
 
-Codex 的 `config.toml` 可使用以下配置。选用模型 `p2mcp-codex` 后，Codex 会向 p2mcp 发送 Responses API 请求。
-
-```toml
-model = "p2mcp-codex"
-model_provider = "p2mcp"
-
-[model_providers.p2mcp]
-name = "p2mcp"
-base_url = "http://127.0.0.1:7331/v1"
-wire_api = "responses"
-supports_websockets = false
-env_key = "P2MCP_CODEX_TOKEN"
-```
+Codex 可以通过包装命令直接接入。先运行 p2mcp 服务，再启动 Codex。
 
 ```bash
-export P2MCP_CODEX_TOKEN=local-p2mcp
+p2mcp wrap codex
+p2mcp wrap codex exec "检查当前目录"
 ```
+
+包装命令从 `$XDG_CONFIG_HOME/p2mcp/p2mcp.toml` 读取 `p2mcp-codex` 的监听地址。未设置 `XDG_CONFIG_HOME` 时使用 `~/.config/p2mcp/p2mcp.toml`。使用其他配置时，把 `--config /path/to/p2mcp.toml` 放在 `wrap` 前。配置里的模型协议应为 `openai_responses`。如果 API 设置了 `token_env`，启动包装命令的终端也需要导出对应变量。
+
+p2mcp 把模型和服务地址作为本次 Codex 启动参数传入。可以在 `codex` 后继续传原有 CLI 参数，Codex 配置文件无需编辑。
 
 Claude Code 可以在当前命令中指定 API 地址和模型。
 
@@ -78,7 +71,7 @@ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
 claude --model sonnet
 ```
 
-两条命令使用的 `local-p2mcp` 是本地示例值。启用服务端认证时，把它换成对应监听器设置的令牌。
+`local-p2mcp` 是本地示例值。启用服务端认证时，把它换成对应监听器设置的令牌。
 
 ## MCP 工具
 
