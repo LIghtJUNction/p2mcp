@@ -418,3 +418,74 @@ impl Drop for Waiting {
         self.bridge.remove(&self.session);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn fixture() -> Bridge {
+        let bridge = Bridge::default();
+        bridge.configure(&[Model {
+            id: "fixture".into(),
+            host: "127.0.0.1".into(),
+            port: 7330,
+            token_env: None,
+            base_path: String::new(),
+            protocol: Protocol::OpenaiChat,
+            catalog_path: None,
+        }]);
+        bridge
+    }
+
+    fn enqueue(bridge: &Bridge, bytes: usize) -> Result<Waiting, EnqueueError> {
+        bridge.enqueue(
+            "fixture",
+            Protocol::OpenaiChat,
+            false,
+            Some("thread".into()),
+            json!({}),
+            bytes,
+        )
+    }
+
+    #[test]
+    fn rereading_retains_budget_until_reply_and_releases_it_once() {
+        let bridge = fixture();
+        let mut waiting: Vec<_> = (0..4)
+            .map(|_| enqueue(&bridge, MAX_QUEUE_BYTES / 4).unwrap())
+            .collect();
+        let session = waiting[0].session.clone();
+        let first = bridge.receive("fixture", session.session_id).unwrap();
+        for _ in 0..3 {
+            let again = bridge.receive("fixture", session.session_id).unwrap();
+            assert!(Arc::ptr_eq(&first, &again));
+            assert!(matches!(enqueue(&bridge, 1), Err(EnqueueError::Full)));
+        }
+        bridge
+            .respond(
+                &session,
+                WireReply {
+                    content_type: "application/json",
+                    body: b"{}".to_vec(),
+                },
+            )
+            .unwrap();
+        let replacement = enqueue(&bridge, MAX_QUEUE_BYTES / 4).unwrap();
+        drop(waiting.remove(0));
+        assert!(matches!(enqueue(&bridge, 1), Err(EnqueueError::Full)));
+        drop(replacement);
+    }
+
+    #[test]
+    fn unread_disconnected_requests_keep_budget_until_received() {
+        let bridge = fixture();
+        let waiting = enqueue(&bridge, MAX_QUEUE_BYTES).unwrap();
+        let session_id = waiting.session.session_id;
+        drop(waiting);
+        assert!(matches!(enqueue(&bridge, 1), Err(EnqueueError::Full)));
+        let request = bridge.receive("fixture", session_id).unwrap();
+        assert!(!request.active);
+        assert!(enqueue(&bridge, MAX_QUEUE_BYTES).is_ok());
+    }
+}
