@@ -82,11 +82,12 @@ def smoke(binary, real_harnesses):
         config = Path(directory) / "p2mcp.toml"
         config.write_text(f"""
 response_timeout_secs = 3
+codex_model = "GPT-6.2-Astra-Pro"
 [mcp]
 port = {mcp_port}
 token_env = "P2MCP_SMOKE_TOKEN"
 [[models]]
-id = "p2mcp-codex"
+id = "GPT-6.2-Astra-Pro"
 port = {codex_port}
 protocol = "openai_responses"
 token_env = "P2MCP_SMOKE_TOKEN"
@@ -137,12 +138,12 @@ protocol = "openai_chat"
                 assert request(codex_port, "/v1/models", headers=codex_auth)[0] == 200
                 assert request(codex_port, "/v1/responses", {"model": "p2mcp-cc"}, codex_auth)[0] == 404
                 models = tool("list_models", send=stdio)["models"]
-                assert {model["model_id"] for model in models} == {"p2mcp-codex", "p2mcp-cc", "p2mcp-chat"}
-                tool("respond", {"model_id": "p2mcp-codex", "text": "no"}, error="no active harness request")
+                assert {model["model_id"] for model in models} == {"GPT-6.2-Astra-Pro", "p2mcp-cc", "p2mcp-chat"}
+                tool("respond", {"model_id": "GPT-6.2-Astra-Pro", "text": "no"}, error="no active harness request")
 
                 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
                     for model, port, path, request_key, terminal in [
-                        ("p2mcp-codex", codex_port, "/v1/responses", "input", "response.completed"),
+                        ("GPT-6.2-Astra-Pro", codex_port, "/v1/responses", "input", "response.completed"),
                         ("p2mcp-cc", cc_port, "/v1/messages", "messages", "message_stop"),
                         ("p2mcp-chat", chat_port, "/v1/chat/completions", "messages", "[DONE]"),
                     ]:
@@ -231,7 +232,7 @@ def verify_harnesses(binary, config, directory, cc_port, sessions, tool):
         if not key.startswith(("ANTHROPIC_", "CLAUDE_CODE_"))
     }
     for model, command, overrides in [
-        ("p2mcp-codex", codex, {"P2MCP_SMOKE_TOKEN": "local-smoke"}),
+        ("GPT-6.2-Astra-Pro", codex, {"P2MCP_SMOKE_TOKEN": "local-smoke"}),
         ("p2mcp-cc", claude, {
             "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{cc_port}",
             "CLAUDE_CONFIG_DIR": str(Path(directory) / "claude-config"),

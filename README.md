@@ -25,7 +25,7 @@ systemctl --user enable --now p2mcp.service
 | 端口 | 用途 | URL |
 | --- | --- | --- |
 | 7330 | MCP Streamable HTTP | `http://127.0.0.1:7330/mcp` |
-| 7331 | Codex 模型 `p2mcp-codex` | `http://127.0.0.1:7331/v1` |
+| 7331 | Codex 模型 `GPT-6.2-Astra-Pro` | `http://127.0.0.1:7331/v1` |
 | 7332 | Claude Code 模型 `p2mcp-cc` | `http://127.0.0.1:7332` |
 
 每个 `[[models]]` 配置 `id`、`host`、`port` 和 `protocol`。协议可以是 `openai_responses`、`anthropic_messages` 或 `openai_chat`。模型 ID 全局唯一。同一个 harness 地址可配多个模型，它们共用该地址的 API 令牌。OpenAI 协议的 base URL 以 `/v1` 结尾，Anthropic 客户端会自行加上 `/v1/messages`。
@@ -56,7 +56,7 @@ p2mcp wrap codex
 p2mcp wrap codex exec "检查当前目录"
 ```
 
-包装命令从 `$XDG_CONFIG_HOME/p2mcp/p2mcp.toml` 读取 `p2mcp-codex` 的监听地址。未设置 `XDG_CONFIG_HOME` 时使用 `~/.config/p2mcp/p2mcp.toml`。使用其他配置时，把 `--config /path/to/p2mcp.toml` 放在 `wrap` 前。配置里的模型协议应为 `openai_responses`。如果 API 设置了 `token_env`，启动包装命令的终端也需要导出对应变量。
+包装命令从 `$XDG_CONFIG_HOME/p2mcp/p2mcp.toml` 读取 `codex_model` 指定的模型和监听地址。示例使用 `GPT-6.2-Astra-Pro`，旧配置省略该字段时沿用 `p2mcp-codex`。未设置 `XDG_CONFIG_HOME` 时使用 `~/.config/p2mcp/p2mcp.toml`。使用其他配置时，把 `--config /path/to/p2mcp.toml` 放在 `wrap` 前。配置里的模型协议应为 `openai_responses`。如果 API 设置了 `token_env`，启动包装命令的终端也需要导出对应变量。
 
 p2mcp 把模型和服务地址作为本次 Codex 启动参数传入。可以在 `codex` 后继续传原有 CLI 参数，Codex 配置文件无需编辑。
 

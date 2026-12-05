@@ -21,6 +21,7 @@ pub(crate) struct Config {
     #[serde(default = "default_timeout")]
     pub response_timeout_secs: u64,
     pub mcp: Option<Listener>,
+    pub codex_model: Option<String>,
     pub models: Vec<Model>,
 }
 

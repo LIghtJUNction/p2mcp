@@ -5,19 +5,20 @@ use axum::http::uri::Authority;
 
 use crate::{config::Config, wire::Protocol};
 
-const CODEX_MODEL: &str = "p2mcp-codex";
+const DEFAULT_CODEX_MODEL: &str = "p2mcp-codex";
 const CODEX_TOKEN: &str = "P2MCP_WRAP_CODEX_TOKEN";
 
 pub(crate) fn codex(config: Config, args: Vec<OsString>) -> Result<()> {
     config.validate(true)?;
-    let mut models = config.models.iter().filter(|model| model.id == CODEX_MODEL);
+    let model_id = config.codex_model.as_deref().unwrap_or(DEFAULT_CODEX_MODEL);
+    let mut models = config.models.iter().filter(|model| model.id == model_id);
     let model = models
         .next()
-        .context("configure the p2mcp-codex model in p2mcp.toml")?;
-    ensure!(models.next().is_none(), "duplicate model ID {CODEX_MODEL}");
+        .with_context(|| format!("configure the Codex model {model_id} in p2mcp.toml"))?;
+    ensure!(models.next().is_none(), "duplicate model ID {model_id}");
     ensure!(
         model.protocol == Protocol::OpenaiResponses,
-        "{CODEX_MODEL} must use protocol openai_responses"
+        "{model_id} must use protocol openai_responses"
     );
 
     let host = match model.host.as_str() {
@@ -29,10 +30,10 @@ pub(crate) fn codex(config: Config, args: Vec<OsString>) -> Result<()> {
     let authority = format!("{host}:{}", model.port);
     let authority: Authority = authority
         .parse()
-        .context("invalid p2mcp-codex listener address")?;
+        .context("invalid Codex listener address")?;
     ensure!(
         authority.host() == host && authority.port_u16() == Some(model.port),
-        "invalid p2mcp-codex listener host"
+        "invalid Codex listener host"
     );
 
     let token = model.listener().token()?;
@@ -48,7 +49,7 @@ pub(crate) fn codex(config: Config, args: Vec<OsString>) -> Result<()> {
     let mut command = Command::new("codex");
     command.env(CODEX_TOKEN, token);
     let overrides = [
-        ("model", toml::Value::String(CODEX_MODEL.into())),
+        ("model", toml::Value::String(model_id.into())),
         ("model_provider", toml::Value::String("p2mcp".into())),
         (
             "model_providers.p2mcp.name",

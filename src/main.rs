@@ -39,7 +39,7 @@ enum Command {
 
 #[derive(Subcommand)]
 enum Harness {
-    /// Launch Codex with the p2mcp-codex model and forward its arguments.
+    /// Launch Codex with the configured model and forward its arguments.
     #[command(disable_help_flag = true)]
     Codex {
         #[arg(
