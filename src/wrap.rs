@@ -158,6 +158,9 @@ fn render(template: &str, model: &Model, allow_token: bool) -> Result<String> {
         let value = match key {
             "model_id" => model.id.clone(),
             "pi_extension" => pi_extension()?,
+            "continue_config" => {
+                cache_file("continue.yaml", include_str!("../contrib/continue.yaml"))?
+            }
             "origin" => origin(model)?,
             "base_url" => {
                 let version = if matches!(
@@ -225,18 +228,24 @@ fn endpoint(model: &Model) -> Result<String> {
 }
 
 fn pi_extension() -> Result<String> {
+    cache_file(
+        "pi-provider.mjs",
+        include_str!("../contrib/pi-provider.mjs"),
+    )
+}
+
+fn cache_file(name: &str, source: &str) -> Result<String> {
     use std::{env, fs, io::Write};
     let base = env::var_os("XDG_CACHE_HOME")
         .map(std::path::PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| env::home_dir().map(|home| home.join(".cache")))
-        .context("could not locate the cache directory for the Pi provider")?;
+        .context("could not locate the p2mcp cache directory")?;
     let directory = base.join("p2mcp");
-    let path = directory.join("pi-provider.mjs");
-    let source = include_str!("../contrib/pi-provider.mjs");
+    let path = directory.join(name);
     if fs::read_to_string(&path).ok().as_deref() != Some(source) {
         fs::create_dir_all(&directory)?;
-        let temporary = directory.join(format!(".pi-provider-{}.tmp", uuid::Uuid::new_v4()));
+        let temporary = directory.join(format!(".{name}-{}.tmp", uuid::Uuid::new_v4()));
         let result = (|| -> Result<()> {
             let mut file = fs::OpenOptions::new()
                 .write(true)
@@ -250,10 +259,10 @@ fn pi_extension() -> Result<String> {
         if result.is_err() {
             let _ = fs::remove_file(&temporary);
         }
-        result.context("writing the Pi provider cache")?;
+        result.with_context(|| format!("writing the {name} cache"))?;
     }
     Ok(path
         .to_str()
-        .context("Pi provider cache path must be UTF-8")?
+        .context("p2mcp cache path must be UTF-8")?
         .to_owned())
 }

@@ -13,7 +13,7 @@ import tomllib
 def main(binary, example):
     original = example.read_text()
     profiles = tomllib.loads(original)
-    names = ("codex", "claude", "opencode", "pi", "gemini", "aider", "qwen", "goose")
+    names = ("codex", "claude", "opencode", "pi", "gemini", "aider", "qwen", "goose", "continue")
     assert set(names) <= profiles["harnesses"].keys()
     probe = (
         "import json,os,sys; "
@@ -75,6 +75,20 @@ def main(binary, example):
                 subprocess.run([binary, "--config", str(config), "wrap", name],
                                capture_output=True, env=env, check=True, timeout=10)
                 assert extension.stat().st_mtime_ns == modified
+            elif name == "continue":
+                cached = Path(captured["args"][captured["args"].index("--config") + 1])
+                assert cached.is_file() and cached.parent == root / "cache/p2mcp"
+                content = cached.read_text()
+                for key in ("TOKEN", "BASE_URL", "MODEL"):
+                    assert "secrets.P2MCP_WRAP_CONTINUE_" + key in content
+                assert values["P2MCP_WRAP_CONTINUE_BASE_URL"] == "http://127.0.0.1:7330/v1"
+                assert values["P2MCP_WRAP_CONTINUE_MODEL"] == model
+                assert values["P2MCP_WRAP_CONTINUE_TOKEN"] == "local-p2mcp"
+                assert "local-p2mcp" not in content
+                modified = cached.stat().st_mtime_ns
+                subprocess.run([binary, "--config", str(config), "wrap", name],
+                               capture_output=True, env=env, check=True, timeout=10)
+                assert cached.stat().st_mtime_ns == modified
             elif name == "gemini":
                 assert values["GOOGLE_GEMINI_BASE_URL"] == "http://127.0.0.1:7330"
                 assert values["GOOGLE_GENAI_API_VERSION"] == "v1beta"

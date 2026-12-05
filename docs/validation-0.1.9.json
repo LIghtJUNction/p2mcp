@@ -1,0 +1,135 @@
+{
+  "p2mcp_version": "0.1.9",
+  "completed_at": "2026-12-05T22:06:21.678137+00:00",
+  "cases": [
+    {
+      "harness": "codex",
+      "version": "codex-cli 0.174.0",
+      "protocol": "openai_responses",
+      "tool": "exec_command",
+      "tool_executed": true,
+      "final_displayed": true,
+      "exit_code": 0,
+      "auxiliary_requests": 0
+    },
+    {
+      "harness": "claude",
+      "version": "2.1.334 (Claude Code)",
+      "protocol": "anthropic_messages",
+      "tool": "Bash",
+      "tool_executed": true,
+      "final_displayed": true,
+      "exit_code": 0,
+      "auxiliary_requests": 0
+    },
+    {
+      "harness": "opencode",
+      "version": "opencode v2.4.3",
+      "protocol": "openai_chat",
+      "tool": "shell",
+      "tool_executed": true,
+      "final_displayed": true,
+      "exit_code": 0,
+      "auxiliary_requests": 0
+    },
+    {
+      "harness": "pi",
+      "version": "1.8.0",
+      "protocol": "openai_chat",
+      "tool": "bash",
+      "tool_executed": true,
+      "final_displayed": true,
+      "exit_code": 0,
+      "auxiliary_requests": 0
+    },
+    {
+      "harness": "pi:responses",
+      "version": "1.8.0",
+      "protocol": "openai_responses",
+      "tool": "bash",
+      "tool_executed": true,
+      "final_displayed": true,
+      "exit_code": 0,
+      "auxiliary_requests": 0
+    },
+    {
+      "harness": "pi:messages",
+      "version": "1.8.0",
+      "protocol": "anthropic_messages",
+      "tool": "bash",
+      "tool_executed": true,
+      "final_displayed": true,
+      "exit_code": 0,
+      "auxiliary_requests": 0
+    },
+    {
+      "harness": "gemini",
+      "version": "0.71.1",
+      "protocol": "gemini_generate_content",
+      "tool": "run_shell_command",
+      "tool_executed": true,
+      "final_displayed": true,
+      "exit_code": 0,
+      "auxiliary_requests": 0
+    },
+    {
+      "harness": "aider",
+      "version": "aider 0.86.2",
+      "protocol": "openai_chat",
+      "tool": null,
+      "tool_executed": false,
+      "final_displayed": true,
+      "exit_code": 0,
+      "auxiliary_requests": 0,
+      "file_edited": true,
+      "file_readback": true
+    },
+    {
+      "harness": "qwen",
+      "version": "0.29.4",
+      "protocol": "openai_chat",
+      "tool": "run_shell_command",
+      "tool_executed": true,
+      "final_displayed": true,
+      "exit_code": 0,
+      "auxiliary_requests": 0
+    },
+    {
+      "harness": "goose",
+      "version": "1.61.0",
+      "protocol": "openai_chat",
+      "tool": "shell",
+      "tool_executed": true,
+      "final_displayed": true,
+      "exit_code": 0,
+      "auxiliary_requests": 1
+    },
+    {
+      "harness": "continue",
+      "version": "1.5.47",
+      "protocol": "openai_chat",
+      "tool": "Bash",
+      "tool_executed": true,
+      "final_displayed": true,
+      "exit_code": 0,
+      "auxiliary_requests": 0
+    }
+  ],
+  "platform": "Linux x86_64",
+  "transport": "Local MCP Streamable HTTP; harnesses launched with p2mcp wrap",
+  "checks": {
+    "cargo_test": {
+      "passed": 15,
+      "failed": 0
+    },
+    "clippy": "--locked --all-targets -- -D warnings: passed",
+    "protocol_suites": [
+      "profiles",
+      "install",
+      "smoke",
+      "gemini"
+    ],
+    "distribution": "offline fixtures and native x86_64-unknown-linux-musl archive installation: passed",
+    "linux_linkage": "static PIE; no ELF INTERP"
+  }
+}

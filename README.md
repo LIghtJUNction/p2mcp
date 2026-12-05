@@ -6,17 +6,49 @@ p2mcp 把外部 AI 和 Codex、Claude Code 等 harness 连起来。harness 将�
 外部 AI  ↔  MCP  ↔  p2mcp  ↔  AI API  ↔  harness
 ```
 
-## Arch Linux
+## 安装
+
+Linux 和 macOS 提供 x86_64、aarch64/Apple Silicon 二进制。Linux 使用静态 musl 构建。
 
 ```bash
-yay -S p2mcp
-install -Dm644 /usr/share/doc/p2mcp/p2mcp.example.toml ~/.config/p2mcp/p2mcp.toml
+curl -fsSL https://github.com/LIghtJUNction/p2mcp/releases/latest/download/install.sh | sh
+```
+
+默认安装到 `~/.local/bin`，同时安装配置示例和许可证。安装器校验发行包 SHA256、版本和二进制可执行性，再替换旧程序；重复安装保留现有配置和用户服务。它会提示 PATH 和服务启动命令。
+
+固定版本或自定义目录：
+
+```bash
+curl -fsSL https://github.com/LIghtJUNction/p2mcp/releases/download/v0.1.9/install.sh |
+  sh -s -- --version 0.1.9 --prefix "$HOME/.local"
+```
+
+Arch Linux 可通过 AUR 安装：
+
+```bash
+paru -S p2mcp
+if [ ! -e ~/.config/p2mcp/p2mcp.toml ]; then
+  install -Dm600 /usr/share/doc/p2mcp/p2mcp.example.toml ~/.config/p2mcp/p2mcp.toml
+fi
 systemctl --user enable --now p2mcp.service
 ```
 
-服务读取 `~/.config/p2mcp/p2mcp.toml`，保存配置后会自动热重载。用 `journalctl --user -u p2mcp.service -f` 查看日志。需要令牌时，可在 `~/.config/p2mcp/environment` 设置对应的环境变量。
+一键脚本安装后，Linux 用户服务需要显式启动：
 
-前台运行用 `p2mcp -c ~/.config/p2mcp/p2mcp.toml`。从源码运行用 `cargo run --locked -- -c p2mcp.example.toml`，需要 Rust 1.99.1 或更新版本。分发或安装二进制时，一并提供 `contrib/codex/LICENSE` 和 `contrib/codex/NOTICE`；本机安装位置为 `/usr/share/licenses/p2mcp/codex-LICENSE` 和 `/usr/share/licenses/p2mcp/codex-NOTICE`。
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now p2mcp.service
+```
+
+保存配置后服务自动热重载。用 `journalctl --user -u p2mcp.service -f` 查看日志。需要令牌时，在配置目录的 `environment` 文件设置 `token_env` 引用的环境变量。
+
+前台运行：
+
+```bash
+p2mcp --config "${XDG_CONFIG_HOME:-$HOME/.config}/p2mcp/p2mcp.toml"
+```
+
+从源码运行用 `cargo run --locked -- -c p2mcp.example.toml`，需要 Rust 1.99.1 或更新版本。分发或安装二进制时，一并提供 `contrib/codex/LICENSE` 和 `contrib/codex/NOTICE`；安装器和 AUR 包均包含这些文件。
 
 ## TOML 配置
 
@@ -68,8 +100,9 @@ MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp�
 | Aider | OpenAI Chat | `p2mcp wrap aider` |
 | Qwen Code | OpenAI Chat | `p2mcp wrap qwen` |
 | Goose | OpenAI Chat | `p2mcp wrap goose session` |
+| Continue CLI | OpenAI Chat | `p2mcp wrap continue` |
 
-OpenCode 使用独立 server，让本次 provider 配置直接生效。pi 通过附带的 provider 扩展接入，并传递真实会话 ID 和工作目录；扩展源码放在 p2mcp 缓存中，不写入 pi 的模型或认证配置。各 harness 的程序需已安装并可从 PATH 找到。
+OpenCode 使用独立 server，让本次 provider 配置直接生效。pi 通过附带的 provider 扩展接入，并传递真实会话 ID 和工作目录；扩展源码放在 p2mcp 缓存中，不写入 pi 的模型或认证配置。Continue 使用附带的配置模板，模型、地址和令牌从当前进程的环境变量读取；模板缓存不含真实令牌，原有 `~/.continue/config.yaml` 保留。各 harness 的程序需已安装并可从 PATH 找到，Continue 的可执行文件名为 `cn`。
 
 Gemini 使用原生 `/v1beta/models/{model}:generateContent` 和 `:streamGenerateContent?alt=sse`。模型名称从 URL 读取，原始请求正文完整交给 MCP。模型目录、文本、工具调用、工具结果和流式回复均使用 Google 格式。`:countTokens` 返回明确的未实现错误，Gemini CLI 可回退到自身估算；p2mcp 不提供外部模型的精确 tokenizer。
 
@@ -86,7 +119,7 @@ p2mcp wrap codex import <旧会话-ID>
 
 `import` 是示例 Codex 配置里的 `fork` 别名。Codex 会用旧会话的历史创建一个以 p2mcp 为 provider 的新会话；同一 provider 下继续使用 `resume`。
 
-新增 harness 时，在 `[harnesses.NAME]` 配置 `program`、可选 `default_api`，并在 `[harnesses.NAME.adapters.PROTOCOL]` 配置 `args`、`env`、`unset_env` 和可选 `cwd`。包装命令直接启动程序，附加用户传入的参数。配置的 `args` 中可放一个独立的 `{args}` 项，在指定位置插入原生命令参数；后面的默认选项会放在用户的 `--` 终止标记之前，保留其后的字面参数。占位符包括 `{base_url}`、`{origin}`、`{catalog_url}`、`{model_id}`。加 `.toml` 或 `.json` 后缀会分别输出带转义的 TOML 或 JSON 字符串。`{pi_extension}` 指向附带的 pi provider 扩展。`{api_token}` 只用于子进程环境变量。
+新增 harness 时，在 `[harnesses.NAME]` 配置 `program`、可选 `default_api`，并在 `[harnesses.NAME.adapters.PROTOCOL]` 配置 `args`、`env`、`unset_env` 和可选 `cwd`。包装命令直接启动程序，附加用户传入的参数。配置的 `args` 中可放一个独立的 `{args}` 项，在指定位置插入原生命令参数；后面的默认选项会放在用户的 `--` 终止标记之前，保留其后的字面参数。占位符包括 `{base_url}`、`{origin}`、`{catalog_url}`、`{model_id}`。加 `.toml` 或 `.json` 后缀会分别输出带转义的 TOML 或 JSON 字符串。`{pi_extension}` 指向附带的 pi provider 扩展，`{continue_config}` 指向附带的 Continue 配置模板。`{api_token}` 只用于子进程环境变量。
 
 默认读取 `~/.config/p2mcp/p2mcp.toml`，也支持 `XDG_CONFIG_HOME` 和 `p2mcp --config FILE wrap NAME`。完整的 Codex 启动参数、Claude 环境变量清理和模型目录配置见 [配置示例](p2mcp.example.toml)。
 
@@ -215,17 +248,44 @@ python tests/install.py "$P2MCP_TEST_BIN"
 
 `tests/smoke.py` 覆盖 OpenAI Responses、OpenAI Chat、Anthropic Messages、HTTP 和 stdio、会话与项目筛选、跨项目 cursor 隔离、增量与完整重读、并行工具调用、大参数及转义文本、错误回复修正、超时和配置热重载。它会打印重复上下文样例的 UTF-8 正文字节数和增量响应字节数；该数值用于比较传输体积。
 
-`tests/gemini.py` 检查 Google 原生模型目录、认证、文本和并行工具、JSON/SSE 回复修正、保活帧及超时。`tests/profiles.py` 检查八个启动配置的参数、环境变量、JSON 转义、`--` 后的字面参数和 pi 扩展缓存；它不要求安装对应 CLI。`tests/install.py` 使用真实命令检查首次安装、重复执行后的内容和修改时间、冲突与无效配置。`cargo test --locked` 进一步检查请求重读、正文预算、项目元数据提取和安装文件的权限、符号链接等边界。
+`tests/gemini.py` 检查 Google 原生模型目录、认证、文本和并行工具、JSON/SSE 回复修正、保活帧及超时。`tests/profiles.py` 检查九个启动配置的参数、环境变量、JSON 转义、`--` 后的字面参数和 pi 扩展缓存；它不要求安装对应 CLI。`tests/install.py` 使用真实命令检查首次安装、重复执行后的内容和修改时间、冲突与无效配置。`cargo test --locked` 进一步检查请求重读、正文预算、项目元数据提取和安装文件的权限、符号链接等边界。
 
 安装对应 harness 后，可运行原生工具闭环测试：
 
 ```bash
-python tests/smoke.py "$P2MCP_TEST_BIN" --harnesses
-python tests/harnesses.py "$P2MCP_TEST_BIN" --harnesses opencode pi gemini
+python tests/harnesses.py "$P2MCP_TEST_BIN" --harnesses \
+  codex claude opencode pi pi:responses pi:messages gemini qwen goose continue aider
 ```
 
-第一条检查 Codex 和 Claude Code，第二条检查 OpenCode、pi 和 Gemini CLI。测试使用独立服务、临时配置及本地确定性回复，确认 CLI 真正执行工具、回传结果、显示最终文本并正常退出。Aider、Qwen Code 和 Goose 当前仅覆盖启动配置验证，尚未纳入原生 CLI 闭环测试。
+测试使用独立服务、临时配置和本地 MCP 确定性回复。Codex、Claude Code、OpenCode、Pi、Gemini、Qwen Code、Goose、Continue 会实际执行工具、回传结果、显示最终文本并正常退出；Pi 分别检查 Chat、Responses 和 Anthropic。Aider 使用原生文本编辑格式修改临时文件，再通过下一轮请求读回文件内容。测试不会调用真实上游模型。
+
+[0.1.9 实测记录](docs/validation-0.1.9.json) 保存了 Linux x86_64 上九种 harness、十一条协议用例的版本和结果。每项输出实际 CLI 版本、协议、工具执行或文件编辑结果和退出码；缺少 CLI 或任一闭环失败时，测试返回非零。可用 `--harnesses` 只检查本次改动影响的程序。如果通过 mise 等工具管理器安装，先让对应版本就绪，并使用能在临时配置目录下正常启动的可执行路径。
+
+分发与安装验收：
+
+```bash
+python tests/distribution.py
+python tests/distribution.py --release-archive /path/to/p2mcp-x86_64-unknown-linux-musl.tar.gz
+```
+
+第一条使用离线制品检查四个平台映射、重复安装、配置保留、校验失败和 AUR 元数据；第二条安装真实发行包并运行其中的二进制。
 
 `python tests/interactive.py PATH_TO_P2MCP` 使用临时配置和本地测试插件，启动 Claude Code 原生交互终端，验证插件斜杠命令、ToolSearch、MCP 工具、`/compact` 后继续调用 Bash，以及模型、插件和 MCP 菜单。测试结束会清理临时实例和配置。
 
 `python tests/compaction.py PATH_TO_P2MCP` 启动独立的 Codex 会话，用较低的测试阈值和大量真实命令输出触发自动压缩，验证同一轮任务携带摘要继续执行，保留原始任务并移除大段旧输出。
+
+## 发布与 AUR
+
+[Release 工作流](.github/workflows/release.yml) 在推送 `v*` 标签时启动，也可以手动选择已有标签。普通源码推送不触发发布。标签必须与 `Cargo.toml` 的版本一致；提交前完成上面的本地验证。
+
+工作流在 Linux x86_64、Linux aarch64、macOS Intel 和 macOS Apple Silicon 原生 runner 上构建，逐个平台安装并运行生成的发行包。四个目标全部通过后，才发布包含二进制包、安装脚本和 `SHA256SUMS` 的 GitHub Release。上传阶段使用 draft，上传完整后公开；已经公开的版本不覆盖制品。
+
+AUR 自动更新需要仓库 secrets `AUR_SSH_PRIVATE_KEY` 和 `AUR_KNOWN_HOSTS`。配置后，发布成功会同步 `p2mcp` 包的版本、源码 SHA256、PKGBUILD 和 .SRCINFO。未配置时，工作流给出手动更新命令：
+
+```bash
+python3 scripts/release.py aur \
+  --version 0.1.9 \
+  --checkout /path/to/p2mcp-aur
+```
+
+更新脚本要求已有、干净的 AUR checkout，验证仓库地址和下载源码内的版本，再生成包信息。检查差异后，在这个 AUR 仓库提交并推送。已有标签源码包可通过 `--source-archive FILE` 复用，避免重复下载。

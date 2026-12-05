@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Real OpenCode/Pi/Gemini tool round trips using the shipped wrap profiles.
+"""Native harness tool round trips using the shipped wrap profiles.
 
 Run from the repository: python3 tests/harnesses.py target/debug/p2mcp
-All model replies come from this test's local MCP client. The only requested
-tool action is printf of a unique marker in an empty temporary workspace.
-No installed harness or user configuration is changed. Python 3.11+.
+All model replies come from this test's local MCP client. Tool-based harnesses
+print a unique marker; Aider edits and reads back a temporary file. Each case
+uses an empty temporary workspace and isolated configuration. Python 3.11+.
+Put installed CLI executables on PATH; installer shims may try to fetch tools
+again when the test supplies an empty XDG configuration and data directory.
 
 CLI/source references for the tested isolation mechanisms:
 https://opencode.ai/docs/cli/  (--standalone; run)
@@ -31,6 +33,11 @@ import tomllib
 import urllib.error
 import urllib.request
 import uuid
+
+CASES = (
+    "codex", "claude", "opencode", "pi", "pi:responses", "pi:messages",
+    "gemini", "aider", "qwen", "goose", "continue",
+)
 
 
 class HarnessFailure(RuntimeError):
@@ -124,8 +131,8 @@ def shell_call(native, marker, directory):
     for name, schema in tool_definitions(native):
         if not isinstance(schema, dict):
             continue
-        short_name = name.rsplit(".", 1)[-1].lower()
-        if short_name not in {"bash", "shell", "exec_command", "run_shell_command", "execute_command"}:
+        short_name = name.rsplit(".", 1)[-1].rsplit("__", 1)[-1].lower()
+        if short_name not in {"bash", "shell", "exec_command", "run_shell_command", "execute_command", "run_terminal_command"}:
             continue
         props = schema.get("properties", {})
         command_key = next((key for key in ("command", "cmd") if key in props), None)
@@ -138,6 +145,7 @@ def shell_call(native, marker, directory):
             "directory": str(directory), "dir": str(directory), "dir_path": str(directory),
             "timeout": 10000, "timeout_ms": 10000,
             "max_output_tokens": 100, "yield_time_ms": 1000,
+            "is_background": False, "background": False, "restart": False,
         }
         required = schema.get("required", [])
         if any(key not in args and key not in known_values for key in required):
@@ -206,7 +214,10 @@ def isolated_environment(directory):
     env = os.environ.copy()
     # Do not change HOME: every harness has its own documented isolation knob.
     for key in list(env):
-        if key.startswith(("OPENCODE_", "GEMINI_", "GOOGLE_GENAI_", "GOOGLE_VERTEX_", "P2MCP_WRAP_", "PI_")):
+        if key.startswith((
+            "OPENCODE_", "GEMINI_", "GOOGLE_GENAI_", "GOOGLE_VERTEX_", "P2MCP_WRAP_",
+            "PI_", "ANTHROPIC_", "CLAUDE_", "CODEX_", "GOOSE_", "CONTINUE_", "QWEN_", "AIDER_",
+        )):
             env.pop(key)
         elif "API_KEY" in key or key.endswith(("_AUTH_TOKEN", "_ACCESS_TOKEN", "_API_TOKEN")):
             # No inherited paid-provider credential may select an accidental
@@ -225,6 +236,22 @@ def isolated_environment(directory):
 
 
 def cli_arguments(harness, directory, prompt, env):
+    if harness == "codex":
+        return ["exec", "--ignore-user-config", "--ignore-rules", "--ephemeral",
+                "--skip-git-repo-check", "--color", "never", "--json", prompt]
+    if harness == "claude":
+        config_dir = directory / "claude-config"
+        config_dir.mkdir()
+        (config_dir / "settings.json").write_text(json.dumps({"env": {
+            "ANTHROPIC_BASE_URL": "http://127.0.0.1:1/wrong",
+            "ANTHROPIC_AUTH_TOKEN": "wrong-token", "CLAUDE_CODE_USE_BEDROCK": "1",
+        }}))
+        env.update({"CLAUDE_CONFIG_DIR": str(config_dir),
+                    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+                    "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"})
+        return ["--strict-mcp-config", "--no-session-persistence", "--setting-sources", "user",
+                "--tools", "Bash", "--allowedTools", "Bash", "--output-format", "stream-json",
+                "--verbose", "-p", prompt]
     if harness == "opencode":
         # --standalone is supplied by p2mcp.example.toml, not duplicated here.
         env.update({"OPENCODE_DISABLE_MODELS_FETCH": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1"})
@@ -244,6 +271,34 @@ def cli_arguments(harness, directory, prompt, env):
         })
         return ["--prompt", prompt, "--output-format", "stream-json", "--debug",
                 "--allowed-tools", "run_shell_command", "--skip-trust"]
+    if harness == "aider":
+        config = directory / "aider.yaml"
+        config.write_text("{}\n")
+        environment = directory / "aider.env"
+        environment.write_text("")
+        env["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+        return ["--config", str(config), "--env-file", str(environment),
+                "--no-git", "--no-gitignore", "--no-auto-commits",
+                "--no-analytics", "--no-check-update", "--no-show-release-notes",
+                "--no-show-model-warnings", "--no-check-model-accepts-settings",
+                "--no-pretty", "--no-stream", "--no-fancy-input", "--no-detect-urls",
+                "--no-suggest-shell-commands", "--no-auto-lint", "--no-auto-test",
+                "--map-tokens", "0", "--yes-always", "--edit-format", "whole",
+                "--message", prompt, "--file", str(directory / "workspace/marker.txt")]
+    if harness == "qwen":
+        env["QWEN_HOME"] = str(directory / "qwen-home")
+        Path(env["QWEN_HOME"]).mkdir()
+        return ["--bare", "--no-chat-recording", "--approval-mode", "yolo",
+                "--output-format", "stream-json", "--prompt", prompt]
+    if harness == "goose":
+        env.update({"GOOSE_PATH_ROOT": str(directory / "goose-home"),
+                    "GOOSE_DISABLE_KEYRING": "1", "GOOSE_MODE": "auto"})
+        return ["run", "--no-session", "--no-profile", "--with-builtin", "developer",
+                "--max-turns", "4", "--output-format", "stream-json", "--text", prompt]
+    if harness == "continue":
+        env["CONTINUE_GLOBAL_DIR"] = str(directory / "continue-home")
+        Path(env["CONTINUE_GLOBAL_DIR"]).mkdir()
+        return ["--auto", "-p", "--format", "json", prompt]
     raise HarnessFailure(f"unsupported harness {harness}")
 
 
@@ -276,8 +331,22 @@ def terminate_owned(process):
         process.wait(timeout=5)
 
 
-def run_harness(binary, template, harness, timeout):
-    require(shutil.which(harness) is not None, f"{harness} executable is not installed")
+def read_version(program, env):
+    process = subprocess.Popen([program, "--version"], env=env, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, start_new_session=True)
+    try:
+        stdout, stderr = process.communicate(timeout=15)
+        require(process.returncode == 0, f"{program} --version failed: {stderr[-1000:]}")
+        lines = stdout.strip().splitlines()
+        require(lines, f"{program} --version returned no version")
+        return lines[0]
+    finally:
+        terminate_owned(process)
+
+
+def run_harness(binary, template, case, timeout):
+    harness, _, api_override = case.partition(":")
     with tempfile.TemporaryDirectory(prefix=f"p2mcp-{harness}-") as temporary:
         directory = Path(temporary)
         workspace = directory / "workspace"
@@ -291,7 +360,9 @@ def run_harness(binary, template, harness, timeout):
         require(config_data.get("listen", {}).get("port") == port, "example config must have [listen].port")
         require(config_data.get("mcp", {}).get("port") == port, "example config must have [mcp].port")
         profile = config_data["harnesses"][harness]
-        api_name = profile.get("default_api", config_data.get("default_api"))
+        api_name = api_override or profile.get("default_api", config_data.get("default_api"))
+        program = profile["program"]
+        require(shutil.which(program) is not None, f"{program} executable is not installed")
         api = config_data["apis"][api_name]
         protocol = api["protocol"]
         if harness == "opencode":
@@ -311,14 +382,24 @@ def run_harness(binary, template, harness, timeout):
         final_marker = f"P2MCP_FINISHED_{nonce}"
         call_id = f"call_p2mcp_{nonce}"
         prompt = f"{request_marker}: This is a local integration test. Run the supplied shell tool once, then return the supplied final reply."
+        edit_file = workspace / "marker.txt"
+        if harness == "aider":
+            edit_file.write_text("P2MCP_ORIGINAL\n")
+            prompt = f"{request_marker}: Replace marker.txt with the supplied content."
         native_args = cli_arguments(harness, directory, prompt, env)
-        command = [binary, "--config", str(config), "wrap", harness, *native_args]
+        version_text = read_version(program, env)
+        command = [binary, "--config", str(config), "wrap", harness]
+        if api_override:
+            command.extend(["--api", api_override])
+        command.extend(native_args)
+        claude_settings = directory / "claude-config/settings.json"
+        preserved_settings = claude_settings.read_bytes() if claude_settings.exists() else None
         stdout_path, stderr_path = directory / "harness.stdout", directory / "harness.stderr"
         server_path = directory / "bridge.log"
         server = child = None
         trace = []
         tool_name = None
-        executed = finished = False
+        executed = finished = aider_edited = False
         side_count = 0
         handled = set()
         try:
@@ -368,7 +449,19 @@ def run_harness(binary, template, harness, timeout):
                         trace.append({"request_id": request_id, "has_prompt": contains_prompt,
                                       "shell_tool": candidate[0] if candidate else None, "tool_results": len(results)})
                         reply = {"session_hash": received["session_hash"]}
-                        if results and contains_prompt and candidate:
+                        if harness == "aider" and contains_prompt:
+                            if not aider_edited:
+                                require("P2MCP_ORIGINAL" in json.dumps(native),
+                                        "Aider did not send the original file content")
+                                fence = chr(96) * 3
+                                reply["text"] = f"marker.txt\n{fence}\n{execution_marker}\n{fence}\n"
+                                aider_edited = True
+                            else:
+                                require(execution_marker in json.dumps(native),
+                                        "Aider did not read back the edited file")
+                                reply["text"] = final_marker
+                                finished = True
+                        elif results and contains_prompt:
                             require(execution_marker in json.dumps(results), f"tool output lacks execution marker: {results}")
                             require(not failed_tool_output(results), f"tool failed: {results}")
                             executed = True
@@ -388,16 +481,31 @@ def run_harness(binary, template, harness, timeout):
                         mcp.tool("respond", reply)
                         handled.add(request_id)
                     if child.poll() is not None:
+                        if harness == "aider" and aider_edited and not executed:
+                            require(child.returncode == 0, f"Aider edit exited {child.returncode}")
+                            require(edit_file.read_text() == execution_marker + "\n",
+                                    "Aider did not apply the whole-file edit")
+                            executed = True
+                            followup = command.copy()
+                            followup[followup.index("--message") + 1] = (
+                                f"{request_marker}: Read the current marker.txt and confirm its content.")
+                            child = subprocess.Popen(followup, cwd=workspace, stdin=subprocess.DEVNULL,
+                                                     stdout=out, stderr=err, env=env, start_new_session=True)
+                            continue
                         break
                     require(server.poll() is None, "p2mcp exited while the native harness was running")
                     time.sleep(0.05)
                 require(child.poll() is not None, f"{harness} timed out after {timeout:g}s")
                 require(child.returncode == 0, f"{harness} exited {child.returncode}")
-                require(executed and finished, "native tool result and final reply were not both observed")
+                require(executed and finished, "native action, readback and final reply were not all observed")
                 require(final_marker in log_tail(stdout_path, 2000000), "final reply missing from harness stdout")
-            result = {"harness": harness, "protocol": protocol, "tool": tool_name,
-                      "tool_executed": executed, "final_displayed": True,
+            if preserved_settings is not None:
+                require(claude_settings.read_bytes() == preserved_settings, "Claude settings changed")
+            result = {"harness": case, "version": version_text, "protocol": protocol, "tool": tool_name,
+                      "tool_executed": executed and harness != "aider", "final_displayed": True,
                       "exit_code": child.returncode, "auxiliary_requests": side_count}
+            if harness == "aider":
+                result.update({"file_edited": executed, "file_readback": finished})
             print(json.dumps(result), flush=True)
             return result
         except Exception as error:
@@ -416,7 +524,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", nargs="?", default="target/debug/p2mcp")
     parser.add_argument("--template", type=Path, default=Path(__file__).resolve().parent.parent / "p2mcp.example.toml")
-    parser.add_argument("--harnesses", nargs="+", choices=("opencode", "pi", "gemini"), default=["opencode", "pi", "gemini"])
+    parser.add_argument("--harnesses", nargs="+", choices=CASES, default=list(CASES))
     parser.add_argument("--timeout", type=float, default=90)
     args = parser.parse_args()
     binary = str(Path(args.binary).resolve())
@@ -430,7 +538,7 @@ def main():
             failures.append(f"{harness}: {error}")
     if failures:
         raise SystemExit("Native harness failures:\n" + "\n".join(failures))
-    print(f"{len(args.harnesses)} native harnesses passed", flush=True)
+    print(f"{len(args.harnesses)} native harness cases passed", flush=True)
 
 
 if __name__ == "__main__":

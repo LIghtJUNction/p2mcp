@@ -149,3 +149,12 @@ default_api = "chat"
 [harnesses.goose.adapters.openai_chat]
 unset_env = ["OPENAI_HOST"]
 env = { GOOSE_PROVIDER = "openai", GOOSE_MODEL = "{model_id}", OPENAI_API_KEY = "{api_token}", OPENAI_BASE_URL = "{base_url}", OPENAI_BASE_PATH = "v1/chat/completions" }
+
+# Continue resolves process-local values from a cached provider template.
+[harnesses.continue]
+program = "cn"
+default_api = "chat"
+
+[harnesses.continue.adapters.openai_chat]
+args = ["--config", "{continue_config}"]
+env = { P2MCP_WRAP_CONTINUE_BASE_URL = "{base_url}", P2MCP_WRAP_CONTINUE_MODEL = "{model_id}", P2MCP_WRAP_CONTINUE_TOKEN = "{api_token}" }

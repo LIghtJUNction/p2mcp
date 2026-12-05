@@ -1,0 +1,12 @@
+name: p2mcp
+version: 1.0.0
+schema: v1
+models:
+  - name: p2mcp
+    provider: openai
+    model: "${{ secrets.P2MCP_WRAP_CONTINUE_MODEL }}"
+    apiBase: "${{ secrets.P2MCP_WRAP_CONTINUE_BASE_URL }}"
+    apiKey: "${{ secrets.P2MCP_WRAP_CONTINUE_TOKEN }}"
+    useResponsesApi: false
+    roles: [chat, edit, apply]
+    capabilities: [tool_use]
