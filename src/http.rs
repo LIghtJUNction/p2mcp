@@ -58,7 +58,7 @@ pub(crate) fn router(
 
 pub(crate) fn with_token(router: Router, token: Option<HeaderValue>) -> Router {
     match token {
-        Some(token) => router.layer(middleware::from_fn_with_state(token, authorize)),
+        Some(token) => router.route_layer(middleware::from_fn_with_state(token, authorize)),
         None => router,
     }
 }

@@ -9,19 +9,22 @@ port = 7330
 [[models]]
 id = "GPT-6.2-Astra-Pro"
 host = "127.0.0.1"
-port = 7331
+port = 7330
+base_path = "/codex"
 protocol = "openai_responses"
 # token_env = "P2MCP_CODEX_TOKEN"
 
 [[models]]
 id = "p2mcp-cc"
 host = "127.0.0.1"
-port = 7332
+port = 7330
+base_path = "/claude"
 protocol = "anthropic_messages"
 # token_env = "P2MCP_CC_TOKEN"
 
 # [[models]]
 # id = "p2mcp-chat"
 # host = "127.0.0.1"
-# port = 7333
+# port = 7330
+# base_path = "/chat"
 # protocol = "openai_chat"

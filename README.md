@@ -20,15 +20,15 @@ systemctl --user enable --now p2mcp.service
 
 ## TOML 配置
 
-[配置示例](p2mcp.example.toml) 默认打开三个本地地址。
+[配置示例](p2mcp.example.toml) 默认共用本地端口 `7330`，按路径区分入口。
 
 | 端口 | 用途 | URL |
 | --- | --- | --- |
 | 7330 | MCP Streamable HTTP | `http://127.0.0.1:7330/mcp` |
-| 7331 | Codex 模型 `GPT-6.2-Astra-Pro` | `http://127.0.0.1:7331/v1` |
-| 7332 | Claude Code 模型 `p2mcp-cc` | `http://127.0.0.1:7332` |
+| 7330 | Codex 模型 `GPT-6.2-Astra-Pro` | `http://127.0.0.1:7330/codex/v1` |
+| 7330 | Claude Code 模型 `p2mcp-cc` | `http://127.0.0.1:7330/claude` |
 
-每个 `[[models]]` 配置 `id`、`host`、`port` 和 `protocol`。协议可以是 `openai_responses`、`anthropic_messages` 或 `openai_chat`。模型 ID 全局唯一，重复时拒绝加载配置。同一个 harness 地址可配多个模型，它们共用该地址的 API 令牌。OpenAI 协议的 base URL 以 `/v1` 结尾，Anthropic 客户端会自行加上 `/v1/messages`。
+每个 `[[models]]` 配置 `id`、`host`、`port` 和 `protocol`。协议可以是 `openai_responses`、`anthropic_messages` 或 `openai_chat`。模型 ID 全局唯一，重复时拒绝加载配置。`base_path` 可设置服务前缀，例如 `"/codex"` 或 `"/claude"`。省略时沿用根路径。多个模型、协议和 MCP 可以共用端口，同一地址和前缀下的模型共用 API 令牌。OpenAI 协议的 base URL 以 `/v1` 结尾，Anthropic 客户端会自行加上 `/v1/messages`。
 
 MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp。
 
@@ -66,7 +66,7 @@ p2mcp 把模型和服务地址作为本次 Codex 启动参数传入。可以在 
 Claude Code 可以在当前命令中指定 API 地址和模型。
 
 ```bash
-ANTHROPIC_BASE_URL=http://127.0.0.1:7332 \
+ANTHROPIC_BASE_URL=http://127.0.0.1:7330/claude \
 ANTHROPIC_AUTH_TOKEN=local-p2mcp \
 ANTHROPIC_DEFAULT_SONNET_MODEL=p2mcp-cc \
 ANTHROPIC_CUSTOM_MODEL_OPTION=p2mcp-cc \

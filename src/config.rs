@@ -43,6 +43,8 @@ pub(crate) struct Model {
     pub host: String,
     pub port: u16,
     pub token_env: Option<String>,
+    #[serde(default)]
+    pub base_path: String,
     pub protocol: Protocol,
 }
 
@@ -86,6 +88,25 @@ impl Config {
         for model in &self.models {
             ensure!(ids.insert(&model.id), "duplicate model ID {}", model.id);
             model.listener().validate()?;
+            if !model.base_path.is_empty() {
+                ensure!(
+                    model.base_path.strip_prefix('/').is_some_and(|path| {
+                        path.split('/').all(|segment| {
+                            !matches!(segment, "" | "." | "..")
+                                && segment.bytes().all(|byte| {
+                                    byte.is_ascii_alphanumeric() || b"-_.".contains(&byte)
+                                })
+                        })
+                    }),
+                    "invalid base_path {:?} for {}",
+                    model.base_path,
+                    model.id
+                );
+                ensure!(
+                    model.base_path != "/mcp" && !model.base_path.starts_with("/mcp/"),
+                    "base_path /mcp is reserved for MCP"
+                );
+            }
             ensure!(
                 !model.id.is_empty()
                     && model

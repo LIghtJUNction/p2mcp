@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::BTreeMap,
     env,
     fs::{self, File, OpenOptions, TryLockError},
     path::{Path, PathBuf},
@@ -118,41 +118,41 @@ impl Server {
 
     async fn apply(&mut self, config: Config, stdio: bool) -> Result<()> {
         let timeout = config.validate(stdio)?;
-        let mut groups = BTreeMap::<Address, ApiListener>::new();
+        let mut groups = BTreeMap::<(Address, String), ApiListener>::new();
         for model in &config.models {
             let listener = model.listener();
             let token = listener.token()?;
             let group = groups
-                .entry((listener.host, listener.port))
+                .entry(((listener.host, listener.port), model.base_path.clone()))
                 .or_insert_with(|| ApiListener {
                     models: BTreeMap::new(),
                     token: token.clone(),
                 });
             ensure!(
                 group.token == token,
-                "models on the same listener must use the same API token"
+                "models with the same listener and base_path must use the same API token"
             );
             group.models.insert(model.id.clone(), model.protocol);
         }
 
-        let mut routes: Routes = groups
-            .into_iter()
-            .map(|(address, group)| {
-                let router = http::router(self.bridge.clone(), group.models, timeout);
-                (address, http::with_token(router, group.token))
-            })
-            .collect();
+        let mut routes = Routes::new();
+        for ((address, prefix), group) in groups {
+            let api = http::with_token(
+                http::router(self.bridge.clone(), group.models, timeout),
+                group.token,
+            );
+            let router = routes.entry(address).or_default();
+            let current = std::mem::take(router);
+            *router = if prefix.is_empty() {
+                current.merge(api)
+            } else {
+                current.nest(&prefix, api)
+            };
+        }
 
         let mut mcp = None;
         if let Some(listener) = &config.mcp {
             let address = (listener.host.clone(), listener.port);
-            let Entry::Vacant(entry) = routes.entry(address.clone()) else {
-                bail!(
-                    "MCP and harness API cannot share {} port {}",
-                    address.0,
-                    address.1
-                );
-            };
             let token = listener.token()?;
             let router = self
                 .mcp
@@ -167,7 +167,8 @@ impl Server {
                     },
                     |old| old.router.clone(),
                 );
-            entry.insert(router.clone());
+            let route = routes.entry(address.clone()).or_default();
+            *route = std::mem::take(route).merge(router.clone());
             mcp = Some(McpListener {
                 address,
                 token,

@@ -77,7 +77,8 @@ def wait_for(check, timeout=15):
 
 
 def smoke(binary, real_harnesses):
-    mcp_port, codex_port, cc_port, chat_port = ports(4)
+    mcp_port, chat_port = ports(2)
+    codex_port = cc_port = mcp_port
     with tempfile.TemporaryDirectory(prefix="p2mcp-smoke-") as directory:
         config = Path(directory) / "p2mcp.toml"
         config.write_text(f"""
@@ -89,16 +90,19 @@ token_env = "P2MCP_SMOKE_TOKEN"
 [[models]]
 id = "GPT-6.2-Astra-Pro"
 port = {codex_port}
+base_path = "/codex"
 protocol = "openai_responses"
 token_env = "P2MCP_SMOKE_TOKEN"
 [[models]]
 id = "p2mcp-codex-alt"
 port = {codex_port}
+base_path = "/codex"
 protocol = "openai_responses"
 token_env = "P2MCP_SMOKE_TOKEN"
 [[models]]
 id = "p2mcp-cc"
 port = {cc_port}
+base_path = "/claude"
 protocol = "anthropic_messages"
 [[models]]
 id = "p2mcp-chat"
@@ -145,16 +149,16 @@ protocol = "openai_chat"
                 start_mcp(http)
                 start_mcp(stdio)
                 codex_auth = {"Authorization": "Bearer local-smoke"}
-                assert request(codex_port, "/v1/models", headers=codex_auth)[0] == 200
-                assert request(codex_port, "/v1/responses", {"model": "p2mcp-cc"}, codex_auth)[0] == 404
+                assert request(codex_port, "/codex/v1/models", headers=codex_auth)[0] == 200
+                assert request(codex_port, "/codex/v1/responses", {"model": "p2mcp-cc"}, codex_auth)[0] == 404
                 models = tool("list_models", send=stdio)["models"]
                 assert {model["model_id"] for model in models} == {"GPT-6.2-Astra-Pro", "p2mcp-codex-alt", "p2mcp-cc", "p2mcp-chat"}
                 tool("respond", {"model_id": "GPT-6.2-Astra-Pro", "text": "no"}, error="both model_id and session_id")
 
                 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
                     for model, port, path, request_key, terminal in [
-                        ("GPT-6.2-Astra-Pro", codex_port, "/v1/responses", "input", "response.completed"),
-                        ("p2mcp-cc", cc_port, "/v1/messages", "messages", "message_stop"),
+                        ("GPT-6.2-Astra-Pro", codex_port, "/codex/v1/responses", "input", "response.completed"),
+                        ("p2mcp-cc", cc_port, "/claude/v1/messages", "messages", "message_stop"),
                         ("p2mcp-chat", chat_port, "/v1/chat/completions", "messages", "[DONE]"),
                     ]:
                         for streaming in (False, True):
@@ -259,9 +263,10 @@ def verify_reload(binary, config, bridge, env, chat_port, mcp_port, sessions, to
         candidate.write_text(source)
         candidate.replace(config)
 
-    duplicate_port = ports(1)[0]
+    duplicate_port, other_chat_port = ports(2)
     alternate = config.with_name("alternate.toml")
-    alternate.write_text(original.replace(f"port = {mcp_port}", f"port = {duplicate_port}"))
+    alternate.write_text(original.replace(f"port = {mcp_port}", f"port = {duplicate_port}")
+                         .replace(f"port = {chat_port}", f"port = {other_chat_port}"))
     duplicate = subprocess.run(
         [binary, "--config", str(alternate)], text=True, capture_output=True,
         env=env, timeout=5, check=False,
@@ -336,7 +341,7 @@ def verify_harnesses(binary, config, directory, cc_port, sessions, tool):
         ("p2mcp-codex-alt", codex + ["--model-id", "p2mcp-codex-alt"] + codex_exec,
          {"P2MCP_SMOKE_TOKEN": "local-smoke"}),
         ("p2mcp-cc", claude, {
-            "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{cc_port}",
+            "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{cc_port}/claude",
             "CLAUDE_CONFIG_DIR": str(Path(directory) / "claude-config"),
             "ANTHROPIC_AUTH_TOKEN": "local-smoke",
             "ANTHROPIC_DEFAULT_SONNET_MODEL": "p2mcp-cc",

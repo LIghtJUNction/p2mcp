@@ -68,7 +68,7 @@ pub(crate) fn codex(config: Config, model_id: Option<&str>, args: Vec<OsString>)
         ),
         (
             "model_providers.p2mcp.base_url",
-            toml::Value::String(format!("http://{authority}/v1")),
+            toml::Value::String(format!("http://{authority}{}/v1", model.base_path)),
         ),
         (
             "model_providers.p2mcp.wire_api",
