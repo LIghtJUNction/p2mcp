@@ -54,18 +54,37 @@ pub(crate) fn run(
     if let Some(cwd) = &adapter.cwd {
         command.current_dir(render(cwd, model, false)?);
     }
-    for arg in &adapter.args {
-        command.arg(render(arg, model, false)?);
+    let mut forwarded = forwarded;
+    if let Some(first) = forwarded.first_mut()
+        && let Some(mapped) = first.to_str().and_then(|arg| harness.subcommands.get(arg))
+    {
+        *first = mapped.as_str().into();
     }
-    let mut forwarded = forwarded.into_iter();
-    if let Some(first) = forwarded.next() {
-        if let Some(mapped) = first.to_str().and_then(|arg| harness.subcommands.get(arg)) {
-            command.arg(mapped);
+    let insertions = adapter
+        .args
+        .iter()
+        .filter(|arg| arg.as_str() == "{args}")
+        .count();
+    ensure!(
+        insertions <= 1,
+        "{{args}} may appear only once as a complete launch argument"
+    );
+    let literal_tail = forwarded
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(forwarded.len());
+    for arg in &adapter.args {
+        if arg == "{args}" {
+            command.args(&forwarded[..literal_tail]);
         } else {
-            command.arg(first);
+            command.arg(render(arg, model, false)?);
         }
     }
-    command.args(forwarded);
+    if insertions == 1 {
+        command.args(&forwarded[literal_tail..]);
+    } else {
+        command.args(&forwarded);
+    }
 
     #[cfg(unix)]
     {
@@ -129,14 +148,22 @@ fn render(template: &str, model: &Model, allow_token: bool) -> Result<String> {
         let (key, after) = tail
             .split_once('}')
             .context("unclosed launch placeholder")?;
-        let (key, quoted) = key
-            .strip_suffix(".toml")
-            .map_or((key, false), |key| (key, true));
+        let (key, format) = if let Some(key) = key.strip_suffix(".toml") {
+            (key, "toml")
+        } else if let Some(key) = key.strip_suffix(".json") {
+            (key, "json")
+        } else {
+            (key, "")
+        };
         let value = match key {
             "model_id" => model.id.clone(),
+            "pi_extension" => pi_extension()?,
             "origin" => origin(model)?,
             "base_url" => {
-                let version = if model.protocol == Protocol::AnthropicMessages {
+                let version = if matches!(
+                    model.protocol,
+                    Protocol::AnthropicMessages | Protocol::GeminiGenerateContent
+                ) {
                     ""
                 } else {
                     "/v1"
@@ -161,10 +188,10 @@ fn render(template: &str, model: &Model, allow_token: bool) -> Result<String> {
             "api_token" => bail!("api_token can only be used in launch environment values"),
             _ => bail!("unknown launch placeholder {key:?}"),
         };
-        if quoted {
-            output.push_str(&toml::Value::String(value).to_string());
-        } else {
-            output.push_str(&value);
+        match format {
+            "toml" => output.push_str(&toml::Value::String(value).to_string()),
+            "json" => output.push_str(&serde_json::to_string(&value)?),
+            _ => output.push_str(&value),
         }
         rest = after;
     }
@@ -173,17 +200,21 @@ fn render(template: &str, model: &Model, allow_token: bool) -> Result<String> {
 }
 
 fn origin(model: &Model) -> Result<String> {
-    let host = match model.host.as_str() {
+    origin_for(&model.host, model.port)
+}
+
+pub(crate) fn origin_for(host: &str, port: u16) -> Result<String> {
+    let host = match host {
         "0.0.0.0" => "127.0.0.1".into(),
         "::" => "[::1]".into(),
         host if host.parse::<Ipv6Addr>().is_ok() => format!("[{host}]"),
         host => host.to_owned(),
     };
-    let authority: Authority = format!("{host}:{}", model.port)
+    let authority: Authority = format!("{host}:{port}")
         .parse()
         .context("invalid API listener address")?;
     ensure!(
-        authority.host() == host && authority.port_u16() == Some(model.port),
+        authority.host() == host && authority.port_u16() == Some(port),
         "invalid API listener host"
     );
     Ok(format!("http://{authority}"))
@@ -191,4 +222,38 @@ fn origin(model: &Model) -> Result<String> {
 
 fn endpoint(model: &Model) -> Result<String> {
     Ok(format!("{}{}", origin(model)?, model.base_path))
+}
+
+fn pi_extension() -> Result<String> {
+    use std::{env, fs, io::Write};
+    let base = env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| env::home_dir().map(|home| home.join(".cache")))
+        .context("could not locate the cache directory for the Pi provider")?;
+    let directory = base.join("p2mcp");
+    let path = directory.join("pi-provider.mjs");
+    let source = include_str!("../contrib/pi-provider.mjs");
+    if fs::read_to_string(&path).ok().as_deref() != Some(source) {
+        fs::create_dir_all(&directory)?;
+        let temporary = directory.join(format!(".pi-provider-{}.tmp", uuid::Uuid::new_v4()));
+        let result = (|| -> Result<()> {
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)?;
+            file.write_all(source.as_bytes())?;
+            drop(file);
+            fs::rename(&temporary, &path)?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        result.context("writing the Pi provider cache")?;
+    }
+    Ok(path
+        .to_str()
+        .context("Pi provider cache path must be UTF-8")?
+        .to_owned())
 }

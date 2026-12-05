@@ -178,6 +178,7 @@ impl Config {
                                 | "/v1/responses"
                                 | "/v1/messages"
                                 | "/v1/chat/completions"
+                                | "/v1beta/models"
                         )
                         && !path.starts_with("/mcp/"),
                     "invalid Responses catalog_path {path:?}"
@@ -237,6 +238,7 @@ impl ConfigFile {
                         }
                         Protocol::OpenaiChat => ("chat", &None),
                         Protocol::AnthropicMessages => ("messages", &self.claude_model),
+                        Protocol::GeminiGenerateContent => ("gemini", &None),
                     };
                     apis.entry(name.into())
                         .or_insert_with(|| Api {

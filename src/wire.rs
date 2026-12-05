@@ -22,6 +22,7 @@ pub(crate) enum Protocol {
     OpenaiResponses,
     OpenaiChat,
     AnthropicMessages,
+    GeminiGenerateContent,
 }
 
 impl Protocol {
@@ -30,6 +31,7 @@ impl Protocol {
             Self::OpenaiResponses => zconv::Protocol::OpenAiResponses,
             Self::OpenaiChat => zconv::Protocol::OpenAiChat,
             Self::AnthropicMessages => zconv::Protocol::AnthropicMessages,
+            Self::GeminiGenerateContent => zconv::Protocol::GeminiGenerateContent,
         }
     }
 
@@ -46,6 +48,11 @@ impl Protocol {
         match self {
             Self::AnthropicMessages => json!({
                 "id": id, "type": "model", "display_name": id, "created_at": "1970-01-01T00:00:00Z",
+            }),
+            Self::GeminiGenerateContent => json!({
+                "name": format!("models/{id}"), "displayName": id,
+                "description": "Replies supplied by an external MCP client.",
+                "supportedGenerationMethods": ["generateContent", "streamGenerateContent"],
             }),
             _ => json!({"id": id, "object": "model", "created": 0, "owned_by": "p2mcp"}),
         }
@@ -293,6 +300,7 @@ fn response_id(session: &Session) -> String {
         Protocol::OpenaiResponses => "resp",
         Protocol::OpenaiChat => "chatcmpl",
         Protocol::AnthropicMessages => "msg",
+        Protocol::GeminiGenerateContent => "gemini",
     };
     format!("{prefix}_{}", session.session_id.simple())
 }
@@ -422,6 +430,7 @@ fn validate_sse(protocol: Protocol, mut input: &[u8]) -> Result<()> {
     let mut data = vec![0; input.len()];
     let mut decoder = sse::Decoder::new(&mut framing);
     let mut terminal = false;
+    let mut gemini = GeminiCompletion::default();
     while !input.is_empty() {
         let progress = decoder.push(input);
         input = &input[progress.consumed..];
@@ -435,7 +444,11 @@ fn validate_sse(protocol: Protocol, mut input: &[u8]) -> Result<()> {
         if let Some(size) = event.data_into(&mut data).map_err(|error| anyhow!(error))? {
             ensure!(!terminal, "SSE contains data after the terminal event");
             let content = &data[..size];
-            terminal = if protocol == Protocol::OpenaiChat && content == b"[DONE]" {
+            terminal = if protocol == Protocol::GeminiGenerateContent {
+                let value: Value = serde_json::from_slice(content)?;
+                gemini.observe(&value)?;
+                false
+            } else if protocol == Protocol::OpenaiChat && content == b"[DONE]" {
                 true
             } else {
                 let value: Value = serde_json::from_slice(content)?;
@@ -469,12 +482,76 @@ fn validate_sse(protocol: Protocol, mut input: &[u8]) -> Result<()> {
                     ),
                     Protocol::AnthropicMessages => matches!(kind, Some("message_stop" | "error")),
                     Protocol::OpenaiChat => value.get("error").is_some_and(Value::is_object),
+                    Protocol::GeminiGenerateContent => unreachable!("handled above"),
                 }
             };
         }
         decoder.consume_event();
     }
     ensure!(!decoder.finish(), "SSE ends with an incomplete frame");
-    ensure!(terminal, "SSE response is missing its terminal event");
+    ensure!(
+        if protocol == Protocol::GeminiGenerateContent {
+            gemini.finished()
+        } else {
+            terminal
+        },
+        "SSE response is missing its terminal event"
+    );
     Ok(())
+}
+
+#[derive(Default)]
+struct GeminiCompletion {
+    candidates: std::collections::BTreeSet<u64>,
+    completed: std::collections::BTreeSet<u64>,
+    terminal: bool,
+}
+
+impl GeminiCompletion {
+    fn observe(&mut self, value: &Value) -> Result<()> {
+        ensure!(value.is_object(), "SSE data must be a JSON object");
+        ensure!(!self.terminal, "SSE contains data after the terminal event");
+        if value.get("error").is_some_and(Value::is_object)
+            || value
+                .pointer("/promptFeedback/blockReason")
+                .and_then(Value::as_str)
+                .is_some_and(|reason| !reason.is_empty() && reason != "BLOCK_REASON_UNSPECIFIED")
+        {
+            self.terminal = true;
+            return Ok(());
+        }
+        let Some(candidates) = value.get("candidates") else {
+            return Ok(());
+        };
+        let candidates = candidates
+            .as_array()
+            .ok_or_else(|| anyhow!("Gemini candidates must be an array"))?;
+        for candidate in candidates {
+            ensure!(candidate.is_object(), "Gemini candidate must be an object");
+            let index = match candidate.get("index") {
+                Some(index) => index.as_u64().ok_or_else(|| {
+                    anyhow!("Gemini candidate index must be a nonnegative integer")
+                })?,
+                None => 0,
+            };
+            ensure!(
+                !self.completed.contains(&index),
+                "Gemini SSE contains a candidate after its finishReason"
+            );
+            self.candidates.insert(index);
+            if let Some(reason) = candidate.get("finishReason") {
+                let reason = reason
+                    .as_str()
+                    .ok_or_else(|| anyhow!("Gemini finishReason must be a string"))?;
+                if !reason.is_empty() && reason != "FINISH_REASON_UNSPECIFIED" {
+                    self.completed.insert(index);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn finished(&self) -> bool {
+        self.terminal || (!self.candidates.is_empty() && self.candidates == self.completed)
+    }
 }

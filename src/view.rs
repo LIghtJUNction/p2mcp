@@ -36,18 +36,28 @@ pub(crate) fn receive(
     let history_field = match request.session.protocol {
         Protocol::OpenaiResponses => "input",
         Protocol::OpenaiChat | Protocol::AnthropicMessages => "messages",
+        Protocol::GeminiGenerateContent => "contents",
     };
     let scope = request
         .session
+        .context
         .conversation_id
         .as_ref()
-        .map(|conversation| digest(&json!([request.session.protocol, conversation])));
+        .map(|conversation| {
+            digest(&json!([
+                request.session.protocol,
+                request.session.model_id,
+                conversation,
+                request.session.context.cwd,
+                request.session.context.workspace_roots,
+            ]))
+        });
     let history = body.get(history_field).and_then(Value::as_array);
     let mut next = Cursor {
-        version: 2,
+        version: 3,
         scope: scope.unwrap_or_default(),
         history: history.map(|items| (items.len(), digest(items.as_slice()))),
-        fields: ["tools", "system", "instructions"]
+        fields: ["tools", "system", "instructions", "systemInstruction"]
             .into_iter()
             .filter_map(|key| body.get(key).map(|value| (key.to_owned(), digest(value))))
             .collect(),
@@ -56,7 +66,7 @@ pub(crate) fn receive(
         .filter(|encoded| encoded.len() <= 4096)
         .and_then(|encoded| URL_SAFE_NO_PAD.decode(encoded).ok())
         .and_then(|decoded| serde_json::from_slice::<Cursor>(&decoded).ok())
-        .filter(|previous| previous.version == 2);
+        .filter(|previous| previous.version == 3);
     let mut offset = 0;
     let reset = if cursor.is_none() {
         None
@@ -91,7 +101,7 @@ pub(crate) fn receive(
         Value::Array(tools) => json!(tools.len()),
         _ => Value::Null,
     });
-    for key in ["tools", "system", "instructions"] {
+    for key in ["tools", "system", "instructions", "systemInstruction"] {
         let explicit_omit = key == "tools" && include_tools == Some(false);
         let unchanged = delta
             && previous.as_ref().and_then(|known| known.fields.get(key)) == next.fields.get(key)

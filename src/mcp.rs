@@ -55,6 +55,12 @@ struct SessionArgs {
     model_id: Option<String>,
     /// Optional conversation filter. Select one harness thread across model requests.
     conversation_id: Option<String>,
+    /// Exact working directory or workspace root. Combined with other filters.
+    workspace: Option<String>,
+    /// true selects waiting requests; false selects ended requests still buffered.
+    active: Option<bool>,
+    /// true selects unread requests; false selects requests already received.
+    buffered: Option<bool>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -97,12 +103,18 @@ impl Mcp {
     }
 
     #[tool(
-        description = "List active and buffered harness requests, including their request_id, model_id and conversation_id."
+        description = "Find harness requests by model, conversation, exact workspace and state. Includes working directory, workspace roots and a short user-text preview."
     )]
     fn list_sessions(&self, Parameters(args): Parameters<SessionArgs>) -> CallToolResult {
         tool_result(
             self.bridge
-                .sessions(args.model_id.as_deref(), args.conversation_id.as_deref())
+                .sessions(
+                    args.model_id.as_deref(),
+                    args.conversation_id.as_deref(),
+                    args.workspace.as_deref(),
+                    args.active,
+                    args.buffered,
+                )
                 .map(|sessions| json!({"sessions": sessions})),
         )
     }

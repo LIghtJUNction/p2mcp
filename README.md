@@ -27,6 +27,7 @@ systemctl --user enable --now p2mcp.service
 | 7330 | MCP Streamable HTTP | `http://127.0.0.1:7330/mcp` |
 | 7330 | Codex 模型 `GPT-6.2-Astra-Pro` | `http://127.0.0.1:7330/v1` |
 | 7330 | Claude Code 模型 `p2mcp-cc` | `http://127.0.0.1:7330` |
+| 7330 | Gemini CLI 模型 `p2mcp-gemini` | `http://127.0.0.1:7330/v1beta` |
 
 顶层 `models` 登记唯一的模型 ID。`[apis.NAME]` 选择协议、默认模型和可选的模型列表。同一个模型 ID 可以在不同协议上使用。默认使用协议原生路径 `/v1/responses`、`/v1/chat/completions`、`/v1/messages`。旧版 `[[models]]` 配置及其自定义前缀仍可读取。迁移时可在 API 上加 `compatibility_prefixes` 让旧地址继续接受请求，包装命令会使用原生路径。
 
@@ -55,6 +56,25 @@ MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp�
 
 ## 接入 harness
 
+默认配置包含以下启动适配。命令参数和环境变量只用于被启动的 harness；原有的用户配置文件继续保留。
+
+| Harness | 默认协议 | 启动命令 |
+| --- | --- | --- |
+| Codex | OpenAI Responses | `p2mcp wrap codex` |
+| Claude Code | Anthropic Messages | `p2mcp wrap claude` |
+| OpenCode 2.x | OpenAI Chat | `p2mcp wrap opencode` |
+| pi | OpenAI Chat | `p2mcp wrap pi` |
+| Gemini CLI | Google GenerateContent | `p2mcp wrap gemini` |
+| Aider | OpenAI Chat | `p2mcp wrap aider` |
+| Qwen Code | OpenAI Chat | `p2mcp wrap qwen` |
+| Goose | OpenAI Chat | `p2mcp wrap goose session` |
+
+OpenCode 使用独立 server，让本次 provider 配置直接生效。pi 通过附带的 provider 扩展接入，并传递真实会话 ID 和工作目录；扩展源码放在 p2mcp 缓存中，不写入 pi 的模型或认证配置。各 harness 的程序需已安装并可从 PATH 找到。
+
+Gemini 使用原生 `/v1beta/models/{model}:generateContent` 和 `:streamGenerateContent?alt=sse`。模型名称从 URL 读取，原始请求正文完整交给 MCP。模型目录、文本、工具调用、工具结果和流式回复均使用 Google 格式。`:countTokens` 返回明确的未实现错误，Gemini CLI 可回退到自身估算；p2mcp 不提供外部模型的精确 tokenizer。
+
+Gemini 的 SSE 保活使用空 `candidates` 数据帧，兼容 Gemini CLI 0.71.1 的流解析器。该版本在收到流式超时错误后仍可能按自身策略重试，最终显示流异常；具体超时原因保留在协议响应中。
+
 包装命令按 `--api`、harness 的 `default_api`、全局 `default_api` 的顺序选择 API。模型默认取 API 的 `default_model`，也可以用 `--model-id` 指定。如果保存的默认模型已改名且该 API 只有一个模型，包装命令会提示并使用那个模型。
 
 ```bash
@@ -66,16 +86,58 @@ p2mcp wrap codex import <旧会话-ID>
 
 `import` 是示例 Codex 配置里的 `fork` 别名。Codex 会用旧会话的历史创建一个以 p2mcp 为 provider 的新会话；同一 provider 下继续使用 `resume`。
 
-新增 harness 时，在 `[harnesses.NAME]` 配置 `program`、可选 `default_api`，并在 `[harnesses.NAME.adapters.PROTOCOL]` 配置 `args`、`env`、`unset_env` 和可选 `cwd`。包装命令直接启动程序，附加用户传入的参数。占位符包括 `{base_url}`、`{origin}`、`{catalog_url}`、`{model_id}`。加 `.toml` 后缀会输出带转义的 TOML 字符串。`{api_token}` 只用于子进程环境变量。
+新增 harness 时，在 `[harnesses.NAME]` 配置 `program`、可选 `default_api`，并在 `[harnesses.NAME.adapters.PROTOCOL]` 配置 `args`、`env`、`unset_env` 和可选 `cwd`。包装命令直接启动程序，附加用户传入的参数。配置的 `args` 中可放一个独立的 `{args}` 项，在指定位置插入原生命令参数；后面的默认选项会放在用户的 `--` 终止标记之前，保留其后的字面参数。占位符包括 `{base_url}`、`{origin}`、`{catalog_url}`、`{model_id}`。加 `.toml` 或 `.json` 后缀会分别输出带转义的 TOML 或 JSON 字符串。`{pi_extension}` 指向附带的 pi provider 扩展。`{api_token}` 只用于子进程环境变量。
 
 默认读取 `~/.config/p2mcp/p2mcp.toml`，也支持 `XDG_CONFIG_HOME` 和 `p2mcp --config FILE wrap NAME`。完整的 Codex 启动参数、Claude 环境变量清理和模型目录配置见 [配置示例](p2mcp.example.toml)。
+
+## 接入 SSMCP
+
+`install ssmcp` 将 p2mcp 的本地 HTTP MCP 入口登记为 SSMCP 资源，并挂到指定主机的 `/p2mcp`。命令读取 p2mcp 配置中的 `[mcp]` 地址和端口，合并 SSMCP 配置；服务启动、登录授权和进程管理继续由各自的命令或服务负责。
+
+```bash
+p2mcp -c ~/.config/p2mcp/p2mcp.toml install ssmcp \
+  --host lightjunction@ssmcp.lmm.best
+```
+
+SSMCP 配置默认使用 `$XDG_CONFIG_HOME/ssmcp/config.toml`，未设置绝对路径的 `XDG_CONFIG_HOME` 时使用 `~/.config/ssmcp/config.toml`。`--ssmcp-config` 可以指定其他文件。
+
+```bash
+p2mcp -c /path/to/p2mcp.toml install ssmcp \
+  --host lightjunction@ssmcp.lmm.best \
+  --ssmcp-config /path/to/ssmcp/config.toml
+```
+
+例如，p2mcp 的 MCP 监听器为 `127.0.0.1:7330` 时，新安装会生成以下配置。已有文件中的其他资源、主机、挂载和注释保留。
+
+```toml
+[resources."/local/p2mcp"]
+url = "http://127.0.0.1:7330/mcp"
+
+[hosts."lightjunction@ssmcp.lmm.best".mounts]
+"/p2mcp" = "resource:/local/p2mcp"
+```
+
+已有相同资源和有效挂载时，再次执行不改写文件。已有 `/local/p2mcp` 资源使用其他 URL 或传输方式，或 `/p2mcp` 已挂到其他目标时，命令会报告冲突并保留原文件。已经通过共享 `[mounts]` 挂载到相同资源的配置可以直接复用，避免重复登记同一路径。
+
+如果 p2mcp 的 `[mcp]` 设置了 `token_env = "P2MCP_MCP_TOKEN"`，安装命令会在资源中保存同名的环境变量引用。SSMCP 从自己的进程环境或 `ssmcp.env` 读取这个变量，并在连接 p2mcp 时发送 Bearer 认证。
+
+```toml
+[resources."/local/p2mcp"]
+url = "http://127.0.0.1:7330/mcp"
+bearer_token_env_var = "P2MCP_MCP_TOKEN"
+
+[hosts."lightjunction@ssmcp.lmm.best".mounts]
+"/p2mcp" = "resource:/local/p2mcp"
+```
+
+运行 p2mcp 服务，并用 `ssmcp lightjunction@ssmcp.lmm.best` 发布后，外部 MCP 客户端可连接 `https://ssmcp.lmm.best/mcp/p2mcp`。通过 SSMCP 的根目录接入时，先执行 `exec /p2mcp`，再调用 `list_models` 或 `list_sessions`。SSMCP 会按其配置热重载机制读取修改后的挂载。
 
 ## MCP 工具
 
 | 工具 | 入参 | 行为 |
 | --- | --- | --- |
 | `list_models` | 无 | 返回模型 ID、协议、积压数和活跃请求数 |
-| `list_sessions` | 可选 `model_id`、`conversation_id` | 枚举活跃或仍有缓冲的请求，可按模型和会话筛选，含 `model_id`、`request_id`、`conversation_id`、`active` 和 `buffered` |
+| `list_sessions` | 可选 `model_id`、`conversation_id`、`workspace`、`active`、`buffered` | 按模型、会话、完整项目路径和状态筛选请求，返回目录、用户文本摘录和请求 ID |
 | `receive` | `request_id` 或 `session_hash`；可选 `cursor`、`include_tools` | 读取完整请求或经校验的增量，活跃期间可以重读 |
 | `respond` | `request_id` 或 `session_hash`，再加下列一种响应 | 把响应交给该活跃请求，返回短哈希 |
 
@@ -112,15 +174,58 @@ p2mcp wrap codex import <旧会话-ID>
 
 缓冲区在进程内维护。harness 断开或超时后，未取走的请求仍可由 `receive` 读到，并标记 `active: false`。超时由 `response_timeout_secs` 控制，默认 300 秒。每个模型最多积压 64 条请求，未完成请求与未读缓冲共享 16 MiB 原始正文预算，最多 32 个请求同时等待。单个请求体上限为 4 MiB。满额时新请求收到 HTTP 429；应完成活跃请求，或取走已结束请求的缓冲。读取活跃请求后仍保留其正文，方便重读，因此单纯读取不会提前释放这部分预算。
 
+## 多项目和多会话
+
+`list_sessions` 为每个待处理请求返回工作目录、工作区根目录和用户文本摘录，便于从同一模型的多个会话中找到当前项目。`request_id` 仍标识单次模型请求，`conversation_id` 用来关联同一 harness 会话的多轮请求。
+
+| 字段 | 含义 |
+| --- | --- |
+| `cwd` | 请求提供的当前工作目录；缺少有效信息时为 `null` |
+| `cwd_source` | 工作目录来源：`header`、`client_metadata`、`codex_turn_metadata` 或 `environment_context` |
+| `workspace_roots` | 排序、去重后的工作区根目录路径，最多列出 32 项 |
+| `preview` | 最近用户文本的简短摘录，折叠空白并限制长度；跳过工具结果、图片和环境说明 |
+| `active` | 原请求仍在等待回复 |
+| `buffered` | 原请求正文仍在未读队列中 |
+
+工作目录优先读取 `X-P2MCP-Cwd` 请求头，再读取 `client_metadata.cwd`、Codex turn metadata 的 `cwd`，最后读取独立环境块中的 `<cwd>`。Codex 的 `client_metadata.x-codex-turn-metadata` 可以是 JSON 字符串；其中 `workspaces` 的键会成为工作区根目录，值中的仓库地址和提交信息不会加入会话列表。多个根目录分别列出，不会选取第一项充当工作目录。
+
+`workspace` 按完整路径精确匹配 `cwd` 或任意一个 `workspace_roots` 条目。下面的调用只列出 p2mcp 项目仍在等待回复的请求。
+
+```json
+{"workspace":"/home/lightjunction/Documents/GITHUB/p2mcp","active":true}
+```
+
+筛选条件可以组合使用。`model_id`、`conversation_id`、`workspace`、`active` 和 `buffered` 都必须同时匹配；没有匹配项时返回空列表。使用完整路径可区分不同位置的同名目录，例如 `/work/customer-a/app` 与 `/work/customer-b/app`。
+
+读取一个活跃请求后，它会变为 `active: true, buffered: false`，可以继续用该请求的 `session_hash` 重读或回复。断开、超时或已回复的未读请求则可能为 `active: false, buffered: true`，适合用来检查遗留缓冲。列表里的目录和摘录用于识别请求；`receive` 和 `respond` 始终使用明确的 `request_id` 或 `session_hash`。
+
+跨轮次使用 `cursor` 时，p2mcp 同时校验模型、协议、会话和项目上下文。同一项目、同一会话的历史前缀保持不变时，可以继续接收增量；模型、工作目录、工作区根目录或会话改变时，会重新返回完整视图。缺少会话标识时保持完整视图，`cursor` 为 `null`。调用方应分别保留各个会话的上下文和 cursor，自身上下文丢失后省略 cursor 重新接收。
+
 ## 本地验证
 
 ```bash
 cargo build --locked
-python tests/smoke.py "$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)/debug/p2mcp"
+P2MCP_TEST_BIN="$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)/debug/p2mcp"
+cargo test --locked
+python tests/smoke.py "$P2MCP_TEST_BIN"
+python tests/gemini.py "$P2MCP_TEST_BIN"
+python tests/profiles.py "$P2MCP_TEST_BIN"
+python tests/install.py "$P2MCP_TEST_BIN"
 ```
 
-测试脚本覆盖三种协议、HTTP 和 stdio、会话关联、增量与完整重读、并行工具调用、大参数及转义文本、错误回复修正、超时和配置热重载。它会打印重复上下文样例的 UTF-8 正文字节数和增量响应字节数；该数值用于比较传输体积。追加 `--harnesses` 会启动独立的测试服务及已安装的 Codex、Claude Code，验证工具执行、结果回传和最终文本显示。
+`tests/smoke.py` 覆盖 OpenAI Responses、OpenAI Chat、Anthropic Messages、HTTP 和 stdio、会话与项目筛选、跨项目 cursor 隔离、增量与完整重读、并行工具调用、大参数及转义文本、错误回复修正、超时和配置热重载。它会打印重复上下文样例的 UTF-8 正文字节数和增量响应字节数；该数值用于比较传输体积。
 
-`cargo test --locked` 检查请求重读与正文预算的生命周期。`python tests/interactive.py PATH_TO_P2MCP` 使用临时配置和本地测试插件，启动 Claude Code 原生交互终端，验证插件斜杠命令、ToolSearch、MCP 工具、`/compact` 后继续调用 Bash，以及模型、插件和 MCP 菜单。测试结束会清理临时实例和配置。
+`tests/gemini.py` 检查 Google 原生模型目录、认证、文本和并行工具、JSON/SSE 回复修正、保活帧及超时。`tests/profiles.py` 检查八个启动配置的参数、环境变量、JSON 转义、`--` 后的字面参数和 pi 扩展缓存；它不要求安装对应 CLI。`tests/install.py` 使用真实命令检查首次安装、重复执行后的内容和修改时间、冲突与无效配置。`cargo test --locked` 进一步检查请求重读、正文预算、项目元数据提取和安装文件的权限、符号链接等边界。
+
+安装对应 harness 后，可运行原生工具闭环测试：
+
+```bash
+python tests/smoke.py "$P2MCP_TEST_BIN" --harnesses
+python tests/harnesses.py "$P2MCP_TEST_BIN" --harnesses opencode pi gemini
+```
+
+第一条检查 Codex 和 Claude Code，第二条检查 OpenCode、pi 和 Gemini CLI。测试使用独立服务、临时配置及本地确定性回复，确认 CLI 真正执行工具、回传结果、显示最终文本并正常退出。Aider、Qwen Code 和 Goose 当前仅覆盖启动配置验证，尚未纳入原生 CLI 闭环测试。
+
+`python tests/interactive.py PATH_TO_P2MCP` 使用临时配置和本地测试插件，启动 Claude Code 原生交互终端，验证插件斜杠命令、ToolSearch、MCP 工具、`/compact` 后继续调用 Bash，以及模型、插件和 MCP 菜单。测试结束会清理临时实例和配置。
 
 `python tests/compaction.py PATH_TO_P2MCP` 启动独立的 Codex 会话，用较低的测试阈值和大量真实命令输出触发自动压缩，验证同一轮任务携带摘要继续执行，保留原始任务并移除大段旧输出。

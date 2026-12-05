@@ -221,6 +221,7 @@ protocol = "openai_chat"
 
                     verify_request_views(pool, codex_port, codex_auth, sessions, tool)
                     verify_conversations(pool, codex_port, codex_auth, sessions, tool)
+                    verify_workspaces(pool, codex_port, codex_auth, sessions, tool)
                     verify_cursor_views(pool, codex_port, chat_port, codex_auth, sessions, tool)
                     verify_compact_replies(pool, codex_port, chat_port, codex_auth, sessions, tool)
 
@@ -510,6 +511,105 @@ def verify_compact_replies(pool, port, chat_port, auth, sessions, tool):
                            for choice in frame.get("choices", []))
         assert text == escaped, (model, len(text), len(escaped))
         print(f"{model}: compact parallel tool replies and escaped streaming text passed")
+
+
+def verify_workspaces(pool, port, auth, sessions, tool):
+    model = "GPT-6.2-Astra-Pro"
+    path = "/codex/v1/responses"
+    history = [{"role": "user", "content": "parallel workspace task"}]
+    payload = {"model": model, "input": history, "tools": [{"name": "fixture"}]}
+
+    def submit(cwd, body=None, thread="shared-thread"):
+        return pool.submit(request, port, path, body or payload, {
+            **auth, "thread-id": thread, "x-p2mcp-cwd": cwd,
+        })
+
+    # Same model, conversation and history; full paths must still separate projects.
+    first = submit("/work/customer-a/app")
+    second = submit("/work/customer-b/app")
+    wait_for(lambda: len(sessions(model)) == 2)
+    assert tool("list_sessions", {"workspace": "app"})["sessions"] == []
+    selected = {}
+    for cwd in ("/work/customer-a/app", "/work/customer-b/app"):
+        listed = tool("list_sessions", {
+            "model_id": model, "conversation_id": "shared-thread",
+            "workspace": cwd, "active": True, "buffered": True,
+        })["sessions"]
+        assert len(listed) == 1 and listed[0]["cwd"] == cwd, listed
+        assert listed[0]["cwd_source"] == "header"
+        assert listed[0]["preview"] == "parallel workspace task"
+        selected[cwd] = listed[0]["request_id"]
+    a = tool("receive", {"request_id": selected["/work/customer-a/app"]})
+    assert a["requests"][0]["request"] == payload
+    assert tool("list_sessions", {
+        "workspace": "/work/customer-a/app", "buffered": True,
+    })["sessions"] == []
+    assert len(tool("list_sessions", {
+        "workspace": "/work/customer-a/app", "active": True, "buffered": False,
+    })["sessions"]) == 1
+    b = tool("receive", {"request_id": selected["/work/customer-b/app"], "cursor": a["cursor"]})
+    assert b["view"] == "full" and b["reset_reason"] == "conversation_changed", b
+    assert b["requests"][0]["request"] == payload
+    tool("respond", {"session_hash": b["session_hash"], "text": "project B"})
+    assert "project B" in second.result()[1]
+    assert not first.done(), "reply for project B completed project A"
+    tool("respond", {"session_hash": a["session_hash"], "text": "project A"})
+    assert "project A" in first.result()[1]
+
+    continued_payload = {**payload, "input": history + [{"role": "user", "content": "continue"}]}
+    continued = submit("/work/customer-a/app", continued_payload)
+    current = wait_for(lambda: sessions(model))[0]
+    delta = tool("receive", {"request_id": current["request_id"], "cursor": a["cursor"]})
+    assert delta["view"] == "delta" and delta["history_offset"] == 1, delta
+    assert delta["requests"][0]["request"]["input"] == [{"role": "user", "content": "continue"}]
+    tool("respond", {"session_hash": delta["session_hash"], "text": "continued"})
+    assert continued.result()[0] == 200
+
+    # A model switch keeps conversation association but resets incremental context.
+    changed = submit("/work/customer-a/app", {**payload, "model": "p2mcp-codex-alt"})
+    current = wait_for(lambda: sessions("p2mcp-codex-alt"))[0]
+    full = tool("receive", {"request_id": current["request_id"], "cursor": a["cursor"]})
+    assert full["view"] == "full" and full["reset_reason"] == "conversation_changed", full
+    tool("respond", {"session_hash": full["session_hash"], "text": "switched"})
+    assert changed.result()[0] == 200
+
+    metadata = {"thread_id": "native-thread", "x-codex-turn-metadata": json.dumps({
+        "workspaces": {"/work/z/app": {}, "/work/a/app": {"associated_remote_urls": {"origin": "not returned"}}},
+    })}
+    native = {"model": model, "client_metadata": metadata, "input": [{"role": "user", "content": [
+        {"type": "input_text", "text": "<environment_context><cwd>/work/a/app/src</cwd></environment_context>"},
+        {"type": "input_text", "text": "修复多项目会话"},
+    ]}]}
+    pending = pool.submit(request, port, path, native, auth)
+    current = wait_for(lambda: sessions(model))[0]
+    assert current["cwd"] == "/work/a/app/src" and current["cwd_source"] == "environment_context", current
+    assert current["workspace_roots"] == ["/work/a/app", "/work/z/app"]
+    assert current["preview"] == "修复多项目会话"
+    assert len(tool("list_sessions", {"workspace": "/work/z/app", "active": True})["sessions"]) == 1
+    # Replying without receiving leaves an inactive unread request, still filterable.
+    sent = tool("respond", {"request_id": current["request_id"], "text": "native OK"})
+    assert pending.result()[0] == 200
+    ended = tool("list_sessions", {"workspace": "/work/a/app", "active": False, "buffered": True})["sessions"]
+    assert len(ended) == 1 and ended[0]["request_id"] == current["request_id"], ended
+    assert tool("list_sessions", {"workspace": "/work/a/app", "active": True})["sessions"] == []
+    received = tool("receive", {"session_hash": sent["session_hash"]})
+    assert received["requests"][0]["request"] == native
+    assert not received["requests"][0]["active"]
+    assert tool("list_sessions", {"workspace": "/work/a/app"})["sessions"] == []
+
+    for metadata, expected in [({"cwd": "C:\\项目\\app"}, "C:\\项目\\app"),
+                               ({"cwd": "x" * 4097, "workspaces": {"/good": {}}}, None),
+                               ({}, None)]:
+        pending = pool.submit(request, port, path, {
+            "model": model, "input": "workspace compatibility", "client_metadata": metadata,
+        }, auth)
+        current = wait_for(lambda: sessions(model))[0]
+        assert current["cwd"] == expected, current
+        got = tool("receive", {"request_id": current["request_id"]})
+        tool("respond", {"session_hash": got["session_hash"], "text": "compatible"})
+        assert pending.result()[0] == 200
+    print("workspace filtering, parallel routing and cursor isolation: PASS")
+
 
 
 def verify_conversations(pool, port, auth, sessions, tool):

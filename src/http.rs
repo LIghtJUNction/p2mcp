@@ -8,7 +8,7 @@ use std::{
 use axum::{
     Json, Router,
     body::{Body, Bytes},
-    extract::{DefaultBodyLimit, Path, Request, State},
+    extract::{DefaultBodyLimit, Path, Query, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -21,6 +21,7 @@ use tokio::time;
 use crate::{
     bridge::{Bridge, EnqueueError, Waiting},
     config::MAX_BODY_BYTES,
+    context::RequestContext,
     wire::Protocol,
 };
 
@@ -54,9 +55,18 @@ pub(crate) fn router(
         {
             router = router.route(
                 &protocol.generation_path(),
-                post(move |State(api), headers, body| generate(api, protocol, headers, body)),
+                post(move |State(api), headers, body| generate(api, protocol, headers, body, None)),
             );
         }
+    }
+    if models
+        .values()
+        .any(|configured| configured.contains(&Protocol::GeminiGenerateContent))
+    {
+        router = router.route("/v1beta/models", get(gemini_models)).route(
+            "/v1beta/models/{segment}",
+            get(gemini_model).post(gemini_generate),
+        );
     }
     for path in catalog_paths {
         router = router.route(&path, get(codex_models));
@@ -91,7 +101,10 @@ async fn authorize(State(token): State<HeaderValue>, request: Request, next: Nex
             .eq_ignore_ascii_case("bearer")
             .then_some(value.as_bytes())
     });
-    if bearer == Some(token.as_bytes()) || headers.get("x-api-key") == Some(&token) {
+    if bearer == Some(token.as_bytes())
+        || headers.get("x-api-key") == Some(&token)
+        || headers.get("x-goog-api-key") == Some(&token)
+    {
         next.run(request).await
     } else {
         (
@@ -114,8 +127,10 @@ fn catalog_protocol(headers: &HeaderMap, default: Protocol) -> Protocol {
 }
 
 fn catalog_model(protocols: &BTreeSet<Protocol>, catalog: Protocol) -> Option<Protocol> {
-    protocols.iter().copied().find(|protocol| {
-        (*protocol == Protocol::AnthropicMessages) == (catalog == Protocol::AnthropicMessages)
+    protocols.iter().copied().find(|protocol| match catalog {
+        Protocol::AnthropicMessages => *protocol == Protocol::AnthropicMessages,
+        Protocol::GeminiGenerateContent => *protocol == Protocol::GeminiGenerateContent,
+        _ => matches!(protocol, Protocol::OpenaiChat | Protocol::OpenaiResponses),
     })
 }
 
@@ -135,6 +150,8 @@ async fn models_list(State(api): State<Api>, headers: HeaderMap) -> Json<Value> 
             "first_id": data.first().map(|(id, _)| id),
             "last_id": data.last().map(|(id, _)| id),
         }))
+    } else if protocol == Protocol::GeminiGenerateContent {
+        Json(json!({"models": data.into_iter().map(|(_, info)| info).collect::<Vec<_>>()}))
     } else {
         Json(
             json!({"object": "list", "data": data.into_iter().map(|(_, info)| info).collect::<Vec<_>>()}),
@@ -196,7 +213,101 @@ async fn model_info(
     }
 }
 
-async fn generate(api: Api, protocol: Protocol, headers: HeaderMap, body: Bytes) -> Response {
+async fn gemini_models(State(api): State<Api>) -> Json<Value> {
+    Json(json!({
+        "models": api.models.iter()
+            .filter(|(_, protocols)| protocols.contains(&Protocol::GeminiGenerateContent))
+            .map(|(id, _)| Protocol::GeminiGenerateContent.model_info(id))
+            .collect::<Vec<_>>(),
+    }))
+}
+
+async fn gemini_model(State(api): State<Api>, Path(id): Path<String>) -> Response {
+    if api
+        .models
+        .get(&id)
+        .is_some_and(|protocols| protocols.contains(&Protocol::GeminiGenerateContent))
+    {
+        Json(Protocol::GeminiGenerateContent.model_info(&id)).into_response()
+    } else {
+        api_error(
+            Protocol::GeminiGenerateContent,
+            StatusCode::NOT_FOUND,
+            "not_found_error",
+            "unknown model for this protocol endpoint",
+        )
+    }
+}
+
+async fn gemini_generate(
+    State(api): State<Api>,
+    Path(segment): Path<String>,
+    Query(query): Query<BTreeMap<String, String>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let protocol = Protocol::GeminiGenerateContent;
+    let Some((model_id, action)) = segment.rsplit_once(':') else {
+        return api_error(
+            protocol,
+            StatusCode::NOT_FOUND,
+            "not_found_error",
+            "expected a Gemini model action",
+        );
+    };
+    if !api
+        .models
+        .get(model_id)
+        .is_some_and(|protocols| protocols.contains(&protocol))
+    {
+        return api_error(
+            protocol,
+            StatusCode::NOT_FOUND,
+            "not_found_error",
+            "unknown model for this protocol endpoint",
+        );
+    }
+    let stream = match action {
+        "generateContent" => false,
+        "streamGenerateContent" => true,
+        "countTokens" => {
+            return api_error(
+                protocol,
+                StatusCode::NOT_IMPLEMENTED,
+                "not_implemented_error",
+                "p2mcp does not have the external model's tokenizer; use the client's local estimate",
+            );
+        }
+        _ => {
+            return api_error(
+                protocol,
+                StatusCode::NOT_FOUND,
+                "not_found_error",
+                "unsupported Gemini model action",
+            );
+        }
+    };
+    if query
+        .get("alt")
+        .is_some_and(|alt| if stream { alt != "sse" } else { alt != "json" })
+    {
+        return api_error(
+            protocol,
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            "streamGenerateContent supports alt=sse; generateContent returns JSON",
+        );
+    }
+    generate(api, protocol, headers, body, Some((model_id, stream))).await
+}
+
+async fn generate(
+    api: Api,
+    protocol: Protocol,
+    headers: HeaderMap,
+    body: Bytes,
+    target: Option<(&str, bool)>,
+) -> Response {
     let Ok(request) = serde_json::from_slice::<Value>(&body) else {
         return api_error(
             protocol,
@@ -205,13 +316,38 @@ async fn generate(api: Api, protocol: Protocol, headers: HeaderMap, body: Bytes)
             "invalid JSON request",
         );
     };
-    let Some(model_id) = request.get("model").and_then(Value::as_str) else {
+    if !request.is_object() {
         return api_error(
             protocol,
             StatusCode::BAD_REQUEST,
             "invalid_request_error",
-            "model must be a string",
+            "request must be a JSON object",
         );
+    }
+    let (model_id, stream) = if let Some(target) = target {
+        target
+    } else {
+        let Some(model_id) = request.get("model").and_then(Value::as_str) else {
+            return api_error(
+                protocol,
+                StatusCode::BAD_REQUEST,
+                "invalid_request_error",
+                "model must be a string",
+            );
+        };
+        let stream = match request.get("stream") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(stream)) => *stream,
+            _ => {
+                return api_error(
+                    protocol,
+                    StatusCode::BAD_REQUEST,
+                    "invalid_request_error",
+                    "stream must be a boolean",
+                );
+            }
+        };
+        (model_id, stream)
     };
     let Some((model_id, _)) = api
         .models
@@ -225,24 +361,12 @@ async fn generate(api: Api, protocol: Protocol, headers: HeaderMap, body: Bytes)
             "unknown model for this protocol endpoint",
         );
     };
-    let stream = match request.get("stream") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(stream)) => *stream,
-        _ => {
-            return api_error(
-                protocol,
-                StatusCode::BAD_REQUEST,
-                "invalid_request_error",
-                "stream must be a boolean",
-            );
-        }
-    };
-    let conversation = conversation_id(&headers, &request);
+    let context = RequestContext::from_request(&headers, &request);
     let mut waiting = match api.bridge.enqueue(
         model_id,
         protocol,
         stream,
-        conversation,
+        context,
         request,
         body.len(),
     ) {
@@ -285,35 +409,6 @@ async fn generate(api: Api, protocol: Protocol, headers: HeaderMap, body: Bytes)
     }
 }
 
-fn conversation_id(headers: &HeaderMap, request: &Value) -> Option<String> {
-    let metadata_id = |metadata: &Value| {
-        ["thread_id", "session_id"]
-            .iter()
-            .filter_map(|key| metadata.get(*key).and_then(Value::as_str))
-            .find(|id| !id.is_empty() && id.len() <= 256)
-            .map(str::to_owned)
-    };
-    [
-        "x-p2mcp-conversation-id",
-        "thread-id",
-        "session-id",
-        "session_id",
-        "x-claude-code-session-id",
-    ]
-    .iter()
-    .filter_map(|header| headers.get(*header).and_then(|value| value.to_str().ok()))
-    .find(|id| !id.is_empty() && id.len() <= 256)
-    .map(str::to_owned)
-    .or_else(|| {
-        let metadata = request.get("client_metadata")?;
-        metadata_id(metadata).or_else(|| {
-            let encoded = metadata.get("x-codex-turn-metadata")?.as_str()?;
-            let decoded: Value = serde_json::from_str(encoded).ok()?;
-            metadata_id(&decoded)
-        })
-    })
-}
-
 fn streaming_response(waiting: Waiting, timeout: Duration, protocol: Protocol) -> Response {
     const KEEP_ALIVE: Duration = Duration::from_secs(10);
 
@@ -333,7 +428,12 @@ fn streaming_response(waiting: Waiting, timeout: Duration, protocol: Protocol) -
                     None,
                 ),
                 _ = interval.tick() => (
-                    Bytes::from_static(b": p2mcp waiting\n\n"),
+                    Bytes::from_static(if protocol == Protocol::GeminiGenerateContent {
+                        // Gemini CLI's Google SDK expects data frames, including keepalives.
+                        b"data: {\"candidates\":[]}\n\n"
+                    } else {
+                        b": p2mcp waiting\n\n"
+                    }),
                     Some((waiting, interval)),
                 ),
             };
@@ -370,13 +470,34 @@ fn stream_error(protocol: Protocol) -> String {
             json!({"type": "error", "error": error})
         ),
         Protocol::OpenaiChat => format!("data: {}\n\n", json!({"error": error})),
+        Protocol::GeminiGenerateContent => format!(
+            "data: {}\n\n",
+            gemini_error(StatusCode::GATEWAY_TIMEOUT, message)
+        ),
     }
 }
 
 fn api_error(protocol: Protocol, status: StatusCode, kind: &str, message: &str) -> Response {
-    let mut body = json!({"error": {"type": kind, "message": message}});
+    let mut body = if protocol == Protocol::GeminiGenerateContent {
+        gemini_error(status, message)
+    } else {
+        json!({"error": {"type": kind, "message": message}})
+    };
     if protocol == Protocol::AnthropicMessages {
         body["type"] = json!("error");
     }
     (status, Json(body)).into_response()
+}
+
+fn gemini_error(status: StatusCode, message: &str) -> Value {
+    let name = match status {
+        StatusCode::BAD_REQUEST => "INVALID_ARGUMENT",
+        StatusCode::UNAUTHORIZED => "UNAUTHENTICATED",
+        StatusCode::NOT_FOUND => "NOT_FOUND",
+        StatusCode::TOO_MANY_REQUESTS => "RESOURCE_EXHAUSTED",
+        StatusCode::NOT_IMPLEMENTED => "UNIMPLEMENTED",
+        StatusCode::GATEWAY_TIMEOUT => "DEADLINE_EXCEEDED",
+        _ => "INTERNAL",
+    };
+    json!({"error": {"code": status.as_u16(), "status": name, "message": message}})
 }

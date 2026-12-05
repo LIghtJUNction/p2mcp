@@ -1,6 +1,6 @@
 response_timeout_secs = 300
 default_api = "responses"
-models = ["GPT-6.2-Astra-Pro", "p2mcp-cc"]
+models = ["GPT-6.2-Astra-Pro", "p2mcp-cc", "p2mcp-gemini"]
 
 [listen]
 host = "127.0.0.1"
@@ -69,3 +69,83 @@ ANTHROPIC_DEFAULT_HAIKU_MODEL = "{model_id}"
 ANTHROPIC_DEFAULT_FABLE_MODEL = "{model_id}"
 ANTHROPIC_CUSTOM_MODEL_OPTION = "{model_id}"
 CLAUDE_CODE_SUBAGENT_MODEL = "{model_id}"
+
+# Chat-compatible harnesses share the existing virtual model.
+[apis.chat]
+protocol = "openai_chat"
+models = ["GPT-6.2-Astra-Pro"]
+default_model = "GPT-6.2-Astra-Pro"
+
+[apis.gemini]
+protocol = "gemini_generate_content"
+models = ["p2mcp-gemini"]
+default_model = "p2mcp-gemini"
+
+# OpenCode 2.x; configuration applies only to the launched process.
+[harnesses.opencode]
+program = "opencode"
+default_api = "chat"
+
+[harnesses.opencode.adapters.openai_chat]
+args = ["{args}", "--standalone"]
+
+[harnesses.opencode.adapters.openai_chat.env]
+P2MCP_WRAP_OPENCODE_TOKEN = "{api_token}"
+OPENCODE_CONFIG_CONTENT = '{{"model":{{"providerID":"p2mcp","model":{model_id.json}},"providers":{{"p2mcp":{{"name":"p2mcp","env":["P2MCP_WRAP_OPENCODE_TOKEN"],"package":"@opencode/ai/providers/openai-compatible","settings":{{"baseURL":{base_url.json}},"models":{{{model_id.json}:{{"name":{model_id.json}}}}}}'
+
+# Pi uses a bundled provider extension; its models.json and auth.json are unchanged.
+[harnesses.pi]
+program = "pi"
+default_api = "chat"
+
+[harnesses.pi.adapters.openai_chat]
+args = ["--extension", "{pi_extension}", "--provider", "p2mcp", "--model", "{model_id}"]
+env = { P2MCP_WRAP_PI_BASE_URL = "{base_url}", P2MCP_WRAP_PI_MODEL = "{model_id}", P2MCP_WRAP_PI_TOKEN = "{api_token}", P2MCP_WRAP_PI_API = "openai-completions" }
+
+[harnesses.pi.adapters.openai_responses]
+args = ["--extension", "{pi_extension}", "--provider", "p2mcp", "--model", "{model_id}"]
+env = { P2MCP_WRAP_PI_BASE_URL = "{base_url}", P2MCP_WRAP_PI_MODEL = "{model_id}", P2MCP_WRAP_PI_TOKEN = "{api_token}", P2MCP_WRAP_PI_API = "openai-responses" }
+
+[harnesses.pi.adapters.anthropic_messages]
+args = ["--extension", "{pi_extension}", "--provider", "p2mcp", "--model", "{model_id}"]
+env = { P2MCP_WRAP_PI_BASE_URL = "{base_url}", P2MCP_WRAP_PI_MODEL = "{model_id}", P2MCP_WRAP_PI_TOKEN = "{api_token}", P2MCP_WRAP_PI_API = "anthropic-messages" }
+
+[harnesses.gemini]
+program = "gemini"
+default_api = "gemini"
+
+[harnesses.gemini.adapters.gemini_generate_content]
+args = ["--model", "{model_id}"]
+unset_env = ["GOOGLE_GENAI_USE_GCA", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_VERTEX_BASE_URL", "GOOGLE_API_KEY", "GEMINI_API_KEY_AUTH_MECHANISM"]
+
+[harnesses.gemini.adapters.gemini_generate_content.env]
+GEMINI_API_KEY = "{api_token}"
+GOOGLE_GEMINI_BASE_URL = "{origin}"
+GOOGLE_GENAI_API_VERSION = "v1beta"
+GEMINI_CLI_AUTH_OVERRIDE = "gemini-api-key"
+GEMINI_MODEL = "{model_id}"
+
+# Optional harnesses: install their programs separately.
+[harnesses.aider]
+program = "aider"
+default_api = "chat"
+
+[harnesses.aider.adapters.openai_chat]
+args = ["--model", "openai/{model_id}", "--openai-api-base", "{base_url}"]
+env = { OPENAI_API_KEY = "{api_token}", OPENAI_API_BASE = "{base_url}" }
+
+[harnesses.qwen]
+program = "qwen"
+default_api = "chat"
+
+[harnesses.qwen.adapters.openai_chat]
+args = ["--auth-type", "openai", "--model", "{model_id}", "--openai-base-url", "{base_url}"]
+env = { OPENAI_API_KEY = "{api_token}", OPENAI_BASE_URL = "{base_url}", OPENAI_MODEL = "{model_id}" }
+
+[harnesses.goose]
+program = "goose"
+default_api = "chat"
+
+[harnesses.goose.adapters.openai_chat]
+unset_env = ["OPENAI_HOST"]
+env = { GOOSE_PROVIDER = "openai", GOOSE_MODEL = "{model_id}", OPENAI_API_KEY = "{api_token}", OPENAI_BASE_URL = "{base_url}", OPENAI_BASE_PATH = "v1/chat/completions" }

@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     config::{MAX_ACTIVE_REQUESTS, MAX_QUEUE_BYTES, MAX_QUEUE_REQUESTS, Model},
+    context::RequestContext,
     wire::{Protocol, WireReply},
 };
 
@@ -69,7 +70,8 @@ pub(crate) struct Session {
     pub model_id: String,
     pub protocol: Protocol,
     pub stream: bool,
-    pub conversation_id: Option<String>,
+    #[serde(flatten)]
+    pub context: RequestContext,
     pub received_at: u64,
     #[serde(skip)]
     session_hash: String,
@@ -146,7 +148,7 @@ impl Bridge {
         model_id: &str,
         protocol: Protocol,
         stream: bool,
-        conversation_id: Option<String>,
+        context: RequestContext,
         request: Value,
         bytes: usize,
     ) -> Result<Waiting, EnqueueError> {
@@ -180,7 +182,7 @@ impl Bridge {
             model_id: model_id.into(),
             protocol,
             stream,
-            conversation_id,
+            context,
             received_at: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
@@ -231,6 +233,9 @@ impl Bridge {
         &self,
         model_id: Option<&str>,
         conversation_id: Option<&str>,
+        workspace: Option<&str>,
+        active: Option<bool>,
+        buffered: Option<bool>,
     ) -> Result<Vec<SessionStatus>> {
         let state = self.state();
         let inboxes = &state.inboxes;
@@ -270,7 +275,10 @@ impl Bridge {
             })
             .filter(|status| {
                 conversation_id
-                    .is_none_or(|id| status.session.conversation_id.as_deref() == Some(id))
+                    .is_none_or(|id| status.session.context.conversation_id.as_deref() == Some(id))
+                    && workspace.is_none_or(|path| status.session.context.matches_workspace(path))
+                    && active.is_none_or(|active| status.active == active)
+                    && buffered.is_none_or(|buffered| status.buffered == buffered)
             })
             .collect();
         sessions.sort_by_key(|status| (status.session.received_at, status.session.session_id));
@@ -443,7 +451,10 @@ mod tests {
             "fixture",
             Protocol::OpenaiChat,
             false,
-            Some("thread".into()),
+            RequestContext {
+                conversation_id: Some("thread".into()),
+                ..RequestContext::default()
+            },
             json!({}),
             bytes,
         )
