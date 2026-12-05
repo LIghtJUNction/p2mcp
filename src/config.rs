@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     env, fs,
     path::{Path, PathBuf},
     time::Duration,
@@ -49,7 +50,11 @@ impl Config {
     pub fn load(path: &Path) -> Result<Self> {
         let source =
             fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        toml::from_str(&source).with_context(|| format!("parsing {}", path.display()))
+        Self::parse(&source, path)
+    }
+
+    pub fn parse(source: &str, path: &Path) -> Result<Self> {
+        toml::from_str(source).with_context(|| format!("parsing {}", path.display()))
     }
 
     pub fn user_path() -> Result<PathBuf> {
@@ -77,7 +82,9 @@ impl Config {
         if let Some(mcp) = &self.mcp {
             mcp.validate()?;
         }
+        let mut ids = BTreeSet::new();
         for model in &self.models {
+            ensure!(ids.insert(&model.id), "duplicate model ID {}", model.id);
             model.listener().validate()?;
             ensure!(
                 !model.id.is_empty()

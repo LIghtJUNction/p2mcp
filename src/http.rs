@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tokio::time;
 
 use crate::{
-    bridge::{Bridge, Waiting},
+    bridge::{Bridge, EnqueueError, Waiting},
     config::MAX_BODY_BYTES,
     wire::Protocol,
 };
@@ -169,16 +169,31 @@ async fn generate(api: Api, protocol: Protocol, headers: HeaderMap, body: Bytes)
     .filter_map(|header| headers.get(*header).and_then(|value| value.to_str().ok()))
     .find(|id| !id.is_empty() && id.len() <= 256)
     .map(str::to_owned);
-    let Ok(mut waiting) = api
-        .bridge
-        .enqueue(model_id, stream, conversation, request, body.len())
-    else {
-        return api_error(
-            protocol,
-            StatusCode::TOO_MANY_REQUESTS,
-            "rate_limit_error",
-            "p2mcp inbox is full; drain buffered requests and retry",
-        );
+    let mut waiting = match api.bridge.enqueue(
+        model_id,
+        protocol,
+        stream,
+        conversation,
+        request,
+        body.len(),
+    ) {
+        Ok(waiting) => waiting,
+        Err(EnqueueError::Full) => {
+            return api_error(
+                protocol,
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limit_error",
+                "p2mcp inbox is full; drain buffered requests and retry",
+            );
+        }
+        Err(EnqueueError::Unavailable) => {
+            return api_error(
+                protocol,
+                StatusCode::NOT_FOUND,
+                "not_found_error",
+                "model is unavailable after configuration reload",
+            );
+        }
     };
     if stream {
         return streaming_response(waiting, api.timeout, protocol);

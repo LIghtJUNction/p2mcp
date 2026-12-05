@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, VecDeque, btree_map::Entry},
+    collections::{BTreeMap, VecDeque},
     sync::{Arc, Mutex, MutexGuard},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -15,11 +15,12 @@ use crate::{
     wire::{Protocol, WireReply},
 };
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct Bridge(Arc<Mutex<BTreeMap<String, Inbox>>>);
 
 struct Inbox {
     protocol: Protocol,
+    configured: bool,
     pending: BTreeMap<Uuid, Pending>,
     buffered: VecDeque<Request>,
     buffered_bytes: usize,
@@ -52,12 +53,16 @@ pub(crate) struct Request {
 pub(crate) struct ModelStatus {
     model_id: String,
     protocol: Protocol,
+    configured: bool,
     buffered_requests: usize,
     active_requests: usize,
 }
 
 #[derive(Debug)]
-pub(crate) struct InboxFull;
+pub(crate) enum EnqueueError {
+    Full,
+    Unavailable,
+}
 
 pub(crate) struct Waiting {
     bridge: Bridge,
@@ -66,20 +71,23 @@ pub(crate) struct Waiting {
 }
 
 impl Bridge {
-    pub fn new(models: &[Model]) -> Result<Self> {
-        let mut inboxes = BTreeMap::new();
+    pub fn configure(&self, models: &[Model]) {
+        let mut inboxes = self.inboxes();
+        for inbox in inboxes.values_mut() {
+            inbox.configured = false;
+        }
         for model in models {
-            let Entry::Vacant(entry) = inboxes.entry(model.id.clone()) else {
-                bail!("duplicate model ID {}", model.id);
-            };
-            entry.insert(Inbox {
+            let inbox = inboxes.entry(model.id.clone()).or_insert_with(|| Inbox {
                 protocol: model.protocol,
+                configured: true,
                 pending: BTreeMap::new(),
                 buffered: VecDeque::new(),
                 buffered_bytes: 0,
             });
+            inbox.protocol = model.protocol;
+            inbox.configured = true;
         }
-        Ok(Self(Arc::new(Mutex::new(inboxes))))
+        inboxes.retain(|_, inbox| !inbox.is_empty_and_retired());
     }
 
     fn inboxes(&self) -> MutexGuard<'_, BTreeMap<String, Inbox>> {
@@ -89,20 +97,24 @@ impl Bridge {
     pub fn enqueue(
         &self,
         model_id: &str,
+        protocol: Protocol,
         stream: bool,
         conversation_id: Option<String>,
         request: Value,
         bytes: usize,
-    ) -> Result<Waiting, InboxFull> {
+    ) -> Result<Waiting, EnqueueError> {
         let mut inboxes = self.inboxes();
-        let inbox = inboxes
+        let Some(inbox) = inboxes
             .get_mut(model_id)
-            .expect("routed model is configured");
+            .filter(|inbox| inbox.configured && inbox.protocol == protocol)
+        else {
+            return Err(EnqueueError::Unavailable);
+        };
         if inbox.pending.len() >= MAX_ACTIVE_REQUESTS
             || inbox.buffered.len() >= MAX_QUEUE_REQUESTS
             || inbox.buffered_bytes + bytes > MAX_QUEUE_BYTES
         {
-            return Err(InboxFull);
+            return Err(EnqueueError::Full);
         }
         let session = Session {
             session_id: Uuid::new_v4(),
@@ -142,6 +154,7 @@ impl Bridge {
             .map(|(id, inbox)| ModelStatus {
                 model_id: id.clone(),
                 protocol: inbox.protocol,
+                configured: inbox.configured,
                 buffered_requests: inbox.buffered.len(),
                 active_requests: inbox.pending.len(),
             })
@@ -175,7 +188,11 @@ impl Bridge {
             };
             let active: Vec<_> = inbox.pending.keys().copied().collect();
             inbox.buffered_bytes = 0;
-            (std::mem::take(&mut inbox.buffered), active)
+            let buffered = std::mem::take(&mut inbox.buffered);
+            if inbox.is_empty_and_retired() {
+                inboxes.remove(model_id);
+            }
+            (buffered, active)
         };
         Ok(buffered
             .into_iter()
@@ -218,10 +235,19 @@ impl Bridge {
     }
 
     fn remove(&self, session: &Session) -> Option<Pending> {
-        self.inboxes()
-            .get_mut(&session.model_id)?
-            .pending
-            .remove(&session.session_id)
+        let mut inboxes = self.inboxes();
+        let inbox = inboxes.get_mut(&session.model_id)?;
+        let pending = inbox.pending.remove(&session.session_id);
+        if inbox.is_empty_and_retired() {
+            inboxes.remove(&session.model_id);
+        }
+        pending
+    }
+}
+
+impl Inbox {
+    fn is_empty_and_retired(&self) -> bool {
+        !self.configured && self.pending.is_empty() && self.buffered.is_empty()
     }
 }
 

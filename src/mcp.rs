@@ -62,7 +62,7 @@ impl Mcp {
     }
 
     #[tool(
-        description = "List configured virtual models, their protocols, and buffered and active request counts."
+        description = "List virtual models, their configured status, protocols, and buffered and active request counts."
     )]
     fn list_models(&self) -> CallToolResult {
         CallToolResult::structured(json!({"models": self.bridge.models()}))

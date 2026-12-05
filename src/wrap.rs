@@ -1,6 +1,6 @@
 use std::{ffi::OsString, net::Ipv6Addr, process::Command};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use axum::http::uri::Authority;
 
 use crate::{config::Config, wire::Protocol};
@@ -8,18 +8,29 @@ use crate::{config::Config, wire::Protocol};
 const DEFAULT_CODEX_MODEL: &str = "p2mcp-codex";
 const CODEX_TOKEN: &str = "P2MCP_WRAP_CODEX_TOKEN";
 
-pub(crate) fn codex(config: Config, args: Vec<OsString>) -> Result<()> {
+pub(crate) fn codex(config: Config, model_id: Option<&str>, args: Vec<OsString>) -> Result<()> {
     config.validate(true)?;
-    let model_id = config.codex_model.as_deref().unwrap_or(DEFAULT_CODEX_MODEL);
-    let mut models = config.models.iter().filter(|model| model.id == model_id);
-    let model = models
-        .next()
-        .with_context(|| format!("configure the Codex model {model_id} in p2mcp.toml"))?;
-    ensure!(models.next().is_none(), "duplicate model ID {model_id}");
-    ensure!(
-        model.protocol == Protocol::OpenaiResponses,
-        "{model_id} must use protocol openai_responses"
-    );
+    let model_id = model_id
+        .or(config.codex_model.as_deref())
+        .unwrap_or(DEFAULT_CODEX_MODEL);
+    let responses = config
+        .models
+        .iter()
+        .filter(|model| model.protocol == Protocol::OpenaiResponses);
+    let Some(model) = responses.clone().find(|model| model.id == model_id) else {
+        let available = responses
+            .map(|model| model.id.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let available = if available.is_empty() {
+            "(none)"
+        } else {
+            &available
+        };
+        bail!(
+            "{model_id:?} is not available for Codex. Available Responses model IDs: {available}"
+        );
+    };
 
     let host = match model.host.as_str() {
         "0.0.0.0" => "127.0.0.1".into(),

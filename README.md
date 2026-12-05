@@ -14,7 +14,7 @@ install -Dm644 /usr/share/doc/p2mcp/p2mcp.example.toml ~/.config/p2mcp/p2mcp.tom
 systemctl --user enable --now p2mcp.service
 ```
 
-服务读取 `~/.config/p2mcp/p2mcp.toml`。修改配置后运行 `systemctl --user restart p2mcp.service`。用 `journalctl --user -u p2mcp.service -f` 查看日志。需要令牌时，可在 `~/.config/p2mcp/environment` 设置对应的环境变量。
+服务读取 `~/.config/p2mcp/p2mcp.toml`，保存配置后会自动热重载。用 `journalctl --user -u p2mcp.service -f` 查看日志。需要令牌时，可在 `~/.config/p2mcp/environment` 设置对应的环境变量。
 
 前台运行用 `p2mcp -c ~/.config/p2mcp/p2mcp.toml`。从源码运行用 `cargo run --locked -- -c p2mcp.example.toml`，需要 Rust 1.99.1 或更新版本。
 
@@ -28,7 +28,7 @@ systemctl --user enable --now p2mcp.service
 | 7331 | Codex 模型 `GPT-6.2-Astra-Pro` | `http://127.0.0.1:7331/v1` |
 | 7332 | Claude Code 模型 `p2mcp-cc` | `http://127.0.0.1:7332` |
 
-每个 `[[models]]` 配置 `id`、`host`、`port` 和 `protocol`。协议可以是 `openai_responses`、`anthropic_messages` 或 `openai_chat`。模型 ID 全局唯一。同一个 harness 地址可配多个模型，它们共用该地址的 API 令牌。OpenAI 协议的 base URL 以 `/v1` 结尾，Anthropic 客户端会自行加上 `/v1/messages`。
+每个 `[[models]]` 配置 `id`、`host`、`port` 和 `protocol`。协议可以是 `openai_responses`、`anthropic_messages` 或 `openai_chat`。模型 ID 全局唯一，重复时拒绝加载配置。同一个 harness 地址可配多个模型，它们共用该地址的 API 令牌。OpenAI 协议的 base URL 以 `/v1` 结尾，Anthropic 客户端会自行加上 `/v1/messages`。
 
 MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp。
 
@@ -43,9 +43,11 @@ MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp�
 }
 ```
 
-`--stdio` 加上 `[mcp]` 会同时开启两种 MCP 传输，两个客户端共享同一进程的缓冲区。只用 stdio 时可去掉 `[mcp]`。后台已占用端口时，用 HTTP 接入正在运行的服务。stdio 客户端断开后，它启动的 p2mcp 进程会退出。
+`--stdio` 加上 `[mcp]` 会同时开启两种 MCP 传输，两个客户端共享同一进程的缓冲区。只用 stdio 时可去掉 `[mcp]`。同一用户的前台、后台和 stdio 共用一个服务实例。服务已运行时，用 HTTP 接入它。stdio 客户端断开后，它启动的 p2mcp 进程会退出。
 
 监听器可用 `token_env` 引用环境变量。配置后客户端发送 `Authorization: Bearer <token>` 或 `x-api-key`。若要从其他机器访问，给监听器设定可访问的网络地址和令牌，通过 HTTPS 反向代理访问。
+
+配置文件保存后，p2mcp 会重新读取模型、协议、超时和监听地址。配置有语法错误或新端口暂时无法绑定时，现有配置会继续服务。已经接收的请求保留接收时的协议和超时，即使修改了模型 ID 或端口，仍可用原来的 `model_id` 和 `session_id` 回复。被移除的模型在队列和活跃请求清空前仍会出现在 `list_models`，其中 `configured` 为 `false`。
 
 ## 接入 harness
 
@@ -53,10 +55,11 @@ Codex 可以通过包装命令直接接入。先运行 p2mcp 服务，再启动 
 
 ```bash
 p2mcp wrap codex
+p2mcp wrap codex --model-id GPT-6.2-Astra-Pro
 p2mcp wrap codex exec "检查当前目录"
 ```
 
-包装命令从 `$XDG_CONFIG_HOME/p2mcp/p2mcp.toml` 读取 `codex_model` 指定的模型和监听地址。示例使用 `GPT-6.2-Astra-Pro`，旧配置省略该字段时沿用 `p2mcp-codex`。未设置 `XDG_CONFIG_HOME` 时使用 `~/.config/p2mcp/p2mcp.toml`。使用其他配置时，把 `--config /path/to/p2mcp.toml` 放在 `wrap` 前。配置里的模型协议应为 `openai_responses`。如果 API 设置了 `token_env`，启动包装命令的终端也需要导出对应变量。
+包装命令从 `$XDG_CONFIG_HOME/p2mcp/p2mcp.toml` 读取 `codex_model` 指定的模型和监听地址。示例使用 `GPT-6.2-Astra-Pro`，旧配置省略该字段时沿用 `p2mcp-codex`。未设置 `XDG_CONFIG_HOME` 时使用 `~/.config/p2mcp/p2mcp.toml`。使用其他配置时，把 `--config /path/to/p2mcp.toml` 放在 `wrap` 前。可在 Codex 参数之前加 `--model-id ID`，仅为本次启动选择模型。模型协议应为 `openai_responses`，ID 填错时会列出可用的 Responses 模型 ID。如果 API 设置了 `token_env`，启动包装命令的终端也需要导出对应变量。
 
 p2mcp 把模型和服务地址作为本次 Codex 启动参数传入。可以在 `codex` 后继续传原有 CLI 参数，Codex 配置文件无需编辑。
 
