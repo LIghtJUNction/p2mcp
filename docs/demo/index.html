@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="一次真实的 ChatGPT → SSMCP → p2mcp → 本地 Codex 协作。逐步查看模型请求、工具调用和执行结果如何形成闭环。">
+  <title>云端决定，本机执行 · SSMCP × p2mcp</title>
+  <style>
+    :root{--bg:#0b0d10;--panel:#111419;--text:#edf0f3;--muted:#9ca5b0;--line:#282e36;--accent:#b8ec82;--blue:#a8c7fa;--mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace}
+    *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:32px}body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Noto Sans CJK SC","Microsoft YaHei",sans-serif;line-height:1.65;-webkit-font-smoothing:antialiased}button,a{-webkit-tap-highlight-color:transparent}button{font:inherit}button,a,input{outline-offset:6px}a{color:inherit;text-underline-offset:5px}button:focus-visible,a:focus-visible{outline:2px solid var(--blue)}button{cursor:pointer}button:disabled{cursor:default;opacity:.35}.wrap{width:min(1180px,calc(100% - 80px));margin:auto}.mono{font-family:var(--mono)}.eyebrow{font:11px/1.5 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}.muted{color:var(--muted)}.skip{position:absolute;left:20px;top:-100px;padding:10px 15px;background:var(--accent);color:var(--bg);z-index:10}.skip:focus{top:10px}
+    header{height:92px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);gap:24px}.brand{display:flex;align-items:center;gap:12px;text-decoration:none;font:600 14px var(--mono);letter-spacing:-.02em}.mark{width:24px;height:24px;display:grid;grid-template-columns:repeat(2,7px);gap:4px;align-content:center}.mark i{display:block;height:7px;border:1px solid var(--accent)}.mark i:last-child{background:var(--accent)}header nav{display:flex;gap:28px;font-size:12px;color:var(--muted)}header nav a{text-decoration:none}header nav a:hover{color:var(--text)}
+    .hero{padding:90px 0 76px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr);gap:60px;align-items:end}.hero h1{font-size:clamp(42px,5.25vw,74px);line-height:1.16;font-weight:550;letter-spacing:-.05em;margin:22px 0 28px}.hero h1 span{color:var(--accent)}.hero .lead{max-width:570px;font-size:16px;color:var(--muted);line-height:1.9;margin:0}.hero-actions{display:flex;align-items:center;gap:23px;margin-top:32px;flex-wrap:wrap}.button{display:inline-flex;align-items:center;justify-content:center;gap:24px;border:1px solid var(--line);border-radius:5px;padding:11px 18px;background:transparent;color:var(--text);text-decoration:none;font-size:13px}.button:hover{background:#1b2027}.button.primary{background:var(--accent);border-color:var(--accent);color:#14200d;font-weight:650}.button.primary:hover{background:#c9f59e}.hero-note{font:11px var(--mono);color:var(--muted)}.receipt{border-top:1px solid var(--line);padding:23px 0 7px;min-width:0}.receipt-head{display:flex;align-items:center;justify-content:space-between;gap:12px;font:11px var(--mono);color:var(--muted)}.receipt-status{color:var(--accent);display:flex;align-items:center;gap:7px}.dot{width:5px;height:5px;background:var(--accent);border-radius:50%;display:inline-block}.receipt pre{font:12px/2 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:27px 0 20px}.receipt pre .prompt{color:var(--muted)}.receipt-footer{display:flex;justify-content:space-between;font:10px var(--mono);color:var(--muted);gap:10px;border-top:1px solid var(--line);padding-top:15px}.facts{display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:21px 0;gap:24px}.fact dt{font:10px var(--mono);letter-spacing:.06em;color:var(--muted);margin-bottom:9px}.fact dd{margin:0;font:12px var(--mono)}.fact{margin:0}
+    section{padding:80px 0}.section-heading{display:flex;justify-content:space-between;align-items:end;gap:40px;margin-bottom:30px}.section-heading h2{font-size:32px;line-height:1.4;letter-spacing:-.04em;font-weight:520;margin:8px 0 0}.section-heading p{font-size:13px;color:var(--muted);max-width:400px;margin:0}.playback{border:1px solid var(--line);border-radius:8px;overflow:hidden}.playback-top{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:17px 24px;border-bottom:1px solid var(--line)}.playback-top .label{font:10px var(--mono);color:var(--muted);letter-spacing:.08em}.counter{font:11px var(--mono);color:var(--accent)}.network{padding:32px 30px 24px}.nodes{display:grid;grid-template-columns:1fr 26px 1fr 26px 1fr 26px 1fr;align-items:center}.node{border-bottom:2px solid var(--line);padding:20px 12px;min-width:0;transition:background .2s,border-color .2s}.node.active{background:#151d17;border-color:var(--accent)}.node .node-name{font:500 17px var(--mono);display:block}.node small{font-size:11px;color:var(--muted);display:block;margin-top:7px}.node .where{font:9px var(--mono);letter-spacing:.09em;color:var(--muted);display:block;margin-bottom:15px}.node.active .where{color:var(--accent)}.connector{color:#58616d;text-align:center;font-size:17px}.route{font:11px/1.8 var(--mono);color:var(--blue);margin:23px 0 0;min-height:40px;overflow-wrap:anywhere}.step-grid{display:grid;grid-template-columns:250px minmax(0,1fr);border-top:1px solid var(--line)}.steps{padding:20px 12px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:3px}.step{border:0;background:none;text-align:left;display:flex;gap:16px;align-items:center;padding:12px 14px;border-radius:4px;color:var(--muted);font-size:12px}.step .num{font:10px var(--mono);color:#798390}.step:hover{background:#161a20;color:var(--text)}.step[aria-current="step"]{background:#1a211b;color:var(--accent)}.step[aria-current="step"] .num{color:var(--accent)}.detail{padding:33px 34px 26px;min-width:0}.detail h3{font-size:23px;line-height:1.5;font-weight:520;margin:8px 0 12px;letter-spacing:-.02em}.detail p{margin:0 0 22px;max-width:690px;font-size:13px;line-height:1.9;color:var(--muted);min-height:50px}.code-label{display:flex;align-items:center;justify-content:space-between;gap:12px;font:9px/1.5 var(--mono);color:var(--muted);margin-bottom:10px}.detail pre{background:#090b0e;border:1px solid #20262e;border-radius:4px;font:11px/1.85 var(--mono);padding:17px 20px;margin:0;min-height:164px;overflow:auto;tab-size:2;color:#cbd5df;white-space:pre}.controls{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;margin-top:23px}.control-group{display:flex;gap:8px;flex-wrap:wrap}.controls button{background:transparent;border:1px solid var(--line);border-radius:4px;color:var(--text);font-size:11px;padding:8px 12px;min-height:38px}.controls button:hover:enabled{background:#20252d}.controls button[data-on="true"]{color:var(--accent);border-color:#658449}.controls .text-button{border-color:transparent;color:var(--muted)}.playback-note{padding:13px 24px;border-top:1px solid var(--line);font-size:11px;color:var(--muted);margin:0}.playback-note strong{font-weight:500;color:var(--text)}
+    .principles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:52px;padding-top:48px}.principle .index{font:11px var(--mono);color:var(--accent)}.principle h3{font-size:19px;font-weight:520;margin:14px 0 12px}.principle p{font-size:13px;line-height:1.9;color:var(--muted);margin:0}.principle code{font:11px var(--mono);color:#c3cad3}.evidence{border-top:1px solid var(--line)}.evidence-layout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:50px}.evidence-panel{background:var(--panel);border:1px solid var(--line);border-radius:5px;min-width:0;overflow:hidden}.evidence-panel .panel-title{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;font:10px var(--mono);color:var(--muted)}.evidence-panel pre{font:11px/1.9 var(--mono);padding:22px;margin:0;overflow:auto;white-space:pre}.evidence-panel .good{color:var(--accent)}.evidence-side h3{font-size:19px;font-weight:500;margin:0 0 14px}.evidence-side p{font-size:13px;color:var(--muted);line-height:1.9}.evidence-side dl{margin:22px 0 0}.evidence-side dl div{display:flex;justify-content:space-between;gap:20px;border-top:1px solid var(--line);padding:12px 0;font-size:11px}.evidence-side dt{color:var(--muted)}.evidence-side dd{margin:0;text-align:right;font-family:var(--mono);overflow-wrap:anywhere}.evidence-side a{font-size:12px;color:var(--blue)}.mechanics{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.3fr);gap:100px;border-top:1px solid var(--line)}.mechanics h2{font-size:32px;line-height:1.4;font-weight:500;letter-spacing:-.04em;margin:10px 0 20px}.mechanics .intro{font-size:13px;color:var(--muted);line-height:1.9}.qa{border-bottom:1px solid var(--line);padding:0 0 23px;margin:0 0 24px}.qa h3{font-size:15px;font-weight:550;margin:0 0 10px}.qa p{font-size:13px;color:var(--muted);line-height:1.9;margin:0}.qa code{font:11px var(--mono);color:#cbd5df}.sources{border-top:1px solid var(--line);padding:35px 0 48px;display:flex;align-items:start;justify-content:space-between;gap:30px}.sources p{font-size:11px;color:var(--muted);margin:0}.source-links{display:flex;gap:20px;flex-wrap:wrap;font:11px var(--mono)}.source-links a{color:var(--muted)}.source-links a:hover{color:var(--text)}.sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    @media(max-width:950px){.wrap{width:calc(100% - 48px)}.hero{gap:28px;padding:64px 0 54px;grid-template-columns:1.3fr 1fr}.hero h1{font-size:48px}.facts{gap:15px}.fact dd{font-size:10px}.step-grid{grid-template-columns:210px minmax(0,1fr)}.detail{padding:26px 24px}.principles{gap:26px}.mechanics{gap:45px}.evidence-layout{gap:30px}}
+    @media(max-width:680px){.wrap{width:calc(100% - 36px)}header{height:72px}header nav{gap:15px;font-size:10px}.brand{font-size:12px;gap:6px}.mark{width:20px}.hero{display:block;padding:50px 0 30px}.hero h1{font-size:clamp(36px,9.4vw,56px);margin:20px 0 22px}.hero .lead{font-size:14px}.hero-actions{gap:16px}.receipt{margin-top:46px}.receipt pre{margin:18px 0;font-size:11px}.facts{grid-template-columns:1fr 1fr;gap:22px 10px}.fact dd{font-size:11px}section{padding:54px 0}.section-heading{display:block;margin-bottom:24px}.section-heading h2{font-size:27px}.section-heading p{margin-top:16px;font-size:12px}.playback-top{padding:15px 16px}.network{padding:18px 15px 15px}.nodes{grid-template-columns:1fr 20px 1fr;row-gap:8px}.nodes > .connector:nth-child(4){display:none}.node{padding:13px 8px}.node .node-name{font-size:15px}.node small{font-size:10px}.node .where{margin-bottom:9px}.route{font-size:10px;margin-top:18px}.step-grid{display:block}.steps{display:grid;grid-template-columns:1fr 1fr;padding:12px;border-right:0;border-bottom:1px solid var(--line);gap:4px}.step{padding:9px 7px;font-size:11px;gap:8px;min-height:38px}.detail{padding:23px 18px}.detail h3{font-size:21px}.detail p{font-size:12px;min-height:0}.detail pre{padding:13px;font-size:10px;min-height:155px}.code-label{font-size:8px}.playback-note{padding:13px 17px;font-size:10px}.principles{grid-template-columns:1fr;gap:30px;padding-top:34px}.principle h3{margin:8px 0}.evidence-layout,.mechanics{grid-template-columns:1fr;gap:30px}.evidence-panel pre{font-size:10px;padding:18px}.sources{display:block}.source-links{margin-top:22px;gap:17px}.controls{gap:10px}.controls button{padding:8px 10px}.mechanics h2{font-size:28px}}
+    @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="#main" aria-label="SSMCP 与 p2mcp 演示首页"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>SSMCP <span class="muted">×</span> p2mcp</a>
+      <nav aria-label="页面导航"><a href="#playback">调用链</a><a href="#evidence">执行证据</a><a href="https://github.com/LIghtJUNction/p2mcp">GitHub ↗</a></nav>
+    </header>
+    <main id="main">
+      <div class="hero">
+        <div>
+          <div class="eyebrow">Cloud → Local / An actual Codex session</div>
+          <h1>云端给出下一步。<br><span>本机把它执行。</span></h1>
+          <p class="lead">ChatGPT Astra Pro 通过 SSMCP 与 p2mcp，成为本地 Codex 的模型响应端。读取请求、返回工具调用，再接收本机执行结果。这一页，也由这条链路写入。</p>
+          <div class="hero-actions"><a class="button primary" href="#playback">拆解一次调用 <span aria-hidden="true">↓</span></a><span class="hero-note">纯 HTML · 无外部依赖 · 可离线打开</span></div>
+        </div>
+        <aside class="receipt" aria-label="本次真实执行记录摘要">
+          <div class="receipt-head"><span>EXECUTION RECEIPT</span><span class="receipt-status"><span class="dot" aria-hidden="true"></span>已记录 · exit 0</span></div>
+          <pre><span class="prompt">$ printf 'SSMCP_P2MCP_CODEX_DEMO_OK\n'</span>
+SSMCP_P2MCP_CODEX_DEMO_OK
+<span class="prompt">$ date -Iseconds</span>
+2026-12-06T04:24:49+08:00</pre>
+          <div class="receipt-footer"><span>执行端 / 本地 Codex</span><span>历史记录，非在线状态</span></div>
+        </aside>
+      </div>
+      <div class="facts" aria-label="本次演示环境">
+        <dl class="fact"><dt>REQUEST MODEL ID</dt><dd>GPT-6-Astra-Pro</dd></dl>
+        <dl class="fact"><dt>MODEL PROTOCOL</dt><dd>OpenAI Responses · SSE</dd></dl>
+        <dl class="fact"><dt>TOOL EXECUTOR</dt><dd>Codex / exec_command</dd></dl>
+        <dl class="fact"><dt>REMOTE ENTRY</dt><dd>SSMCP Standalone /codex</dd></dl>
+      </div>
+      <section id="playback" aria-labelledby="playback-title">
+        <div class="section-heading"><div><div class="eyebrow">01 / Follow the message</div><h2 id="playback-title">一个循环，六个动作。</h2></div><p>点击步骤，查看消息的方向与内容。这里是可交互的原理示意；下方独立保留本次执行证据。</p></div>
+        <div class="playback">
+          <div class="playback-top"><span class="label">PROTOCOL WALKTHROUGH / 流程示意</span><span id="counter" class="counter">01 / 06</span></div>
+          <div class="network" aria-label="连接关系：本机 Codex 与 p2mcp 通过模型 API 通信，云端 ChatGPT 经 SSMCP 访问 p2mcp 的 MCP 接口">
+            <div class="nodes">
+              <div class="node active" data-node="codex"><span class="where">LOCAL / 执行</span><span class="node-name">Codex</span><small>工具 · 文件 · 命令</small></div><span class="connector" aria-hidden="true">⇄</span>
+              <div class="node active" data-node="p2mcp"><span class="where">LOCAL / 桥接</span><span class="node-name">p2mcp</span><small>模型 API ⇄ MCP</small></div><span class="connector" aria-hidden="true">⇄</span>
+              <div class="node" data-node="ssmcp"><span class="where">TRANSPORT / 连接</span><span class="node-name">SSMCP</span><small>挂载 · 转发 MCP</small></div><span class="connector" aria-hidden="true">⇄</span>
+              <div class="node" data-node="chatgpt"><span class="where">CLOUD / 决定</span><span class="node-name">ChatGPT</span><small>理解请求 · 生成响应</small></div>
+            </div>
+            <p id="route" class="route">Codex → p2mcp / POST /v1/responses</p>
+          </div>
+          <div class="step-grid">
+            <div class="steps" role="group" aria-label="选择讲解步骤">
+              <button class="step" type="button" data-step="0" aria-current="step"><span class="num">01</span>Codex 发出请求</button>
+              <button class="step" type="button" data-step="1"><span class="num">02</span>云端接收请求</button>
+              <button class="step" type="button" data-step="2"><span class="num">03</span>返回工具调用</button>
+              <button class="step" type="button" data-step="3"><span class="num">04</span>交付模型响应</button>
+              <button class="step" type="button" data-step="4"><span class="num">05</span>本机执行工具</button>
+              <button class="step" type="button" data-step="5"><span class="num">06</span>结果进入下一轮</button>
+            </div>
+            <div class="detail" id="step-detail" aria-labelledby="step-title">
+              <span id="stage-tag" class="eyebrow">REQUEST / 模型请求</span>
+              <h3 id="step-title">Codex 先发出一份模型请求。</h3>
+              <p id="step-description">请求包含用户任务、对话历史和可调用的工具定义。地址指向 p2mcp 的模型 API；p2mcp 保留这次请求，等待外部响应。</p>
+              <div class="code-label"><span id="code-title">POST /v1/responses</span><span>协议结构示意 · 已省略非关键字段</span></div>
+              <pre id="event-code" tabindex="0" aria-label="当前步骤的协议结构">{
+  "model": "GPT-6-Astra-Pro",
+  "stream": true,
+  "input": ["任务与已有对话"],
+  "tools": ["Codex 提供的真实工具定义"]
+}</pre>
+              <div class="controls"><div class="control-group"><button id="previous" type="button" disabled>← 上一步</button><button id="next" type="button">下一步 →</button></div><div class="control-group"><button id="autoplay" type="button" aria-pressed="false">自动演示</button><button id="reset" type="button" class="text-button">重置</button></div></div>
+              <div class="sr-only" id="announcement" role="status" aria-live="polite"></div>
+            </div>
+          </div>
+          <p class="playback-note"><strong>播放只改变讲解步骤。</strong>本页不连接终端、不运行命令，也不探测当前会话。消息内容为精简示意，真实输出见「执行证据」。</p>
+        </div>
+        <div class="principles">
+          <article class="principle"><span class="index">/01</span><h3>p2mcp 衔接两种接口。</h3><p>朝向 Codex，它提供模型 API；朝向外部 AI，它提供 MCP 的 <code>receive</code> 与 <code>respond</code>。原本等待模型回答的请求，就能由外部 AI 接收并作答。</p></article>
+          <article class="principle"><span class="index">/02</span><h3>SSMCP 让接口可达。</h3><p>SSMCP 发布本地 MCP 服务，并把远端调用转发回来。本次从 Standalone 的 <code>/codex</code> 挂载进入，访问的是 p2mcp 暴露的工具。</p></article>
+          <article class="principle"><span class="index">/03</span><h3>Codex 保留执行职责。</h3><p>云端返回工具名与参数，Codex 使用自己的工具环境执行。命令能访问什么，由本地会话的权限和运行环境决定；执行结果会成为下一轮的输入。</p></article>
+        </div>
+      </section>
+      <section id="evidence" class="evidence" aria-labelledby="evidence-title">
+        <div class="section-heading"><div><div class="eyebrow">02 / Evidence, not animation</div><h2 id="evidence-title">有命令，有输出，有回传。</h2></div><p>这段记录来自本次 Codex 的 <span class="mono">exec_command</span> 回传。保留命令批次中的相关摘录，不包含认证信息和会话标识。</p></div>
+        <div class="evidence-layout">
+          <div class="evidence-panel"><div class="panel-title"><span>LOCAL CODEX / 真实执行摘录</span><span class="good">batch exit 0</span></div><pre><span class="muted">$ printf 'SSMCP_P2MCP_CODEX_DEMO_OK\n'</span>
+SSMCP_P2MCP_CODEX_DEMO_OK
+
+<span class="muted">$ pwd</span>
+/home/lightjunction/Documents/GITHUB/p2mcp
+
+<span class="muted">$ date -Iseconds</span>
+2026-12-06T04:24:49+08:00
+
+<span class="muted">$ p2mcp --version</span>
+p2mcp 0.1.7
+
+<span class="muted">$ ssmcp --version</span>
+ssmcp 0.12.17</pre></div>
+          <div class="evidence-side"><h3>这次验证了什么？</h3><p>云端提交原生 Responses SSE，其中包含 <span class="mono">exec_command</span> 工具调用。本地 Codex 执行后返回输出和退出状态；云端在后续模型请求中读到了这份结果，并继续创建本页。</p><p>这证明了本次会话的完整往返。它不表示所有 harness、插件或斜杠命令都已通过兼容性测试。</p><dl><div><dt>记录时间</dt><dd><time datetime="2026-12-06T04:24:49+08:00">2026-12-06 04:24:49 UTC+8</time></dd></div><div><dt>命令批次退出码</dt><dd>0</dd></div><div><dt>源码检查时的 p2mcp 提交</dt><dd><a href="https://github.com/LIghtJUNction/p2mcp/tree/69a6c7682b5b96002195f37daabd489b635fda7f">69a6c76 ↗</a></dd></div><div><dt>本页运行方式</dt><dd>静态文件 / 本地 HTTP</dd></div></dl></div>
+        </div>
+      </section>
+      <section class="mechanics" aria-labelledby="mechanics-title"><div><div class="eyebrow">03 / From first principles</div><h2 id="mechanics-title">把边界讲清楚，<br>原理就很简单。</h2><p class="intro">模型响应是一份数据，工具执行是一段程序。p2mcp 传递前者，Codex 执行后者；SSMCP 连接云端与本地服务。</p></div><div>
+        <article class="qa"><h3>为什么 Codex 会执行云端返回的调用？</h3><p>Codex 原本就会读取模型响应中的工具调用，再调用本地工具。本次响应仍采用它认识的 Responses 协议：<code>function_call</code> 给出工具名和参数，<code>call_id</code> 把结果关联回这次调用。</p></article>
+        <article class="qa"><h3>一份请求和整个对话，怎么区分？</h3><p>一次模型请求有自己的标识；<code>session_hash</code> 是已接收请求的简短引用。<code>conversation_id</code> 用来关联同一对话的多轮请求。工具执行完成后，Codex 发起新请求，云端继续读取这一轮。</p></article>
+        <article class="qa"><h3>需要改写 Codex 的全局配置吗？</h3><p>p2mcp 的 <code>wrap</code> 可以通过启动参数和子进程环境把模型地址指向本地接口。用户也可以自行配置 harness 的模型地址。包装启动这条路径不写回 harness 的配置文件。具体启动项由 p2mcp 配置决定。</p></article>
+        <article class="qa"><h3>为什么能重复工作，而不是只执行一条命令？</h3><p>每次工具结果都会进入下一份模型请求。外部 AI 根据结果继续返回工具调用，或返回最终文本。循环的状态来自真实对话和执行输出，不依靠页面动画推进。</p></article>
+      </div></section>
+    </main>
+    <footer class="sources"><div><p>SSMCP × p2mcp · Built through the loop.</p><p>流程为交互示意；执行记录固定于 2026-12-06。源码可独立检查。</p></div><div class="source-links"><a href="https://github.com/LIghtJUNction/p2mcp/blob/69a6c7682b5b96002195f37daabd489b635fda7f/src/http.rs">模型请求入口 ↗</a><a href="https://github.com/LIghtJUNction/p2mcp/blob/69a6c7682b5b96002195f37daabd489b635fda7f/src/wrap.rs">wrap 实现 ↗</a><a href="https://github.com/LIghtJUNction/p2mcp">p2mcp ↗</a><a href="https://github.com/LIghtJUNction/ssmcp">SSMCP ↗</a></div></footer>
+  </div>
+  <noscript><p class="wrap">JavaScript 未启用：你仍可阅读原理、首次请求和执行证据；逐步演示需要启用 JavaScript。</p></noscript>
+  <script>
+    'use strict';
+    const stages = [
+      {tag:'REQUEST / 模型请求',title:'Codex 先发出一份模型请求。',description:'请求包含用户任务、对话历史和可调用的工具定义。地址指向 p2mcp 的模型 API；p2mcp 保留这次请求，等待外部响应。',route:'Codex → p2mcp / POST /v1/responses',nodes:['codex','p2mcp'],codeTitle:'POST /v1/responses',code:'{\n  "model": "GPT-6-Astra-Pro",\n  "stream": true,\n  "input": ["任务与已有对话"],\n  "tools": ["Codex 提供的真实工具定义"]\n}'},
+      {tag:'RECEIVE / 接收请求',title:'云端经由 MCP 读取这份请求。',description:'ChatGPT 通过 SSMCP 的 /codex 挂载调用 list_sessions，再用列出的请求标识调用 receive。p2mcp 返回原始请求和 session_hash；云端由此看到任务与真实工具定义。',route:'ChatGPT → SSMCP → p2mcp / list_sessions → receive；请求沿原路返回',nodes:['chatgpt','ssmcp','p2mcp'],codeTitle:'MCP tools/call · 调用顺序',code:'list_sessions({ conversation_id: "当前对话" })\n\nreceive({ /* 上一步返回的请求标识 */ })\n\n// 返回原始请求与本轮 session_hash\n// 工具名、参数必须来自 Codex 提供的定义'},
+      {tag:'RESPOND / 返回决策',title:'云端选择工具，并给出参数。',description:'ChatGPT 生成符合 Codex 工具定义的 function_call，再调用 respond。本次演示直接提供包含终止事件的原生 Responses SSE；工具名是 exec_command。',route:'ChatGPT → SSMCP → p2mcp / respond({ session_hash, response_sse })',nodes:['chatgpt','ssmcp','p2mcp'],codeTitle:'function_call · 工具调用结构',code:'{\n  "type": "function_call",\n  "call_id": "本次工具调用标识",\n  "name": "exec_command",\n  "arguments": "{\\"cmd\\":\\"pwd\\"}"\n}'},
+      {tag:'DELIVER / 交付响应',title:'p2mcp 把模型响应交给 Codex。',description:'p2mcp 将 respond 提供的 SSE 交付给等待中的模型请求。Codex 接收工具调用和 response.completed 终止事件，继续自己的工具执行流程。',route:'p2mcp → Codex / 等待中的 HTTP 响应返回 SSE',nodes:['p2mcp','codex'],codeTitle:'本次使用的 Responses SSE 事件顺序',code:'response.created\nresponse.output_item.added\nresponse.function_call_arguments.delta\nresponse.function_call_arguments.done\nresponse.output_item.done\nresponse.completed'},
+      {tag:'EXECUTE / 本机执行',title:'真正运行命令的是本地 Codex。',description:'Codex 调用本地 exec_command，按当前会话权限执行命令，并收集输出与退出状态。下方的执行证据是这次操作的真实回传。',route:'Codex → 本地 exec_command → stdout 与退出状态',nodes:['codex'],codeTitle:'执行位置示意 · 真正的结果见下方记录',code:'工具：exec_command\n执行端：本地 Codex\n输入：命令、工作目录等参数\n输出：stdout、stderr（若有）、退出状态\n\n页面回放不会触发任何命令。'},
+      {tag:'CONTINUE / 继续对话',title:'工具结果成为下一轮的输入。',description:'Codex 把 function_call_output 放入新的模型请求，并通过 call_id 关联此前调用。云端接收新请求，依据真实结果决定继续执行，或给出最终答复。',route:'Codex → p2mcp / 新的模型请求；ChatGPT 再经 SSMCP 调用 receive',nodes:['codex','p2mcp','ssmcp','chatgpt'],codeTitle:'下一轮 input 中的工具结果结构',code:'{\n  "type": "function_call_output",\n  "call_id": "与此前调用相同的标识",\n  "output": "实际命令输出与退出状态"\n}\n// 新请求有新的标识，同一对话继续关联'}
+    ];
+    const $ = (id) => document.getElementById(id);
+    const buttons = [...document.querySelectorAll('[data-step]')];
+    let current = 0, timer = null;
+    function stop(){if(timer !== null){clearInterval(timer);timer=null;} $('autoplay').textContent='自动演示';$('autoplay').setAttribute('aria-pressed','false');$('autoplay').dataset.on='false';}
+    function render(index,announce=true){current=Math.max(0,Math.min(stages.length-1,index));const s=stages[current];$('counter').textContent=String(current+1).padStart(2,'0')+' / 06';$('stage-tag').textContent=s.tag;$('step-title').textContent=s.title;$('step-description').textContent=s.description;$('route').textContent=s.route;$('code-title').textContent=s.codeTitle;$('event-code').textContent=s.code;buttons.forEach((b,i)=>{if(i===current)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');});document.querySelectorAll('[data-node]').forEach(n=>n.classList.toggle('active',s.nodes.includes(n.dataset.node)));$('previous').disabled=current===0;$('next').disabled=current===stages.length-1;if(announce)$('announcement').textContent='第 '+(current+1)+' 步，共 6 步。'+s.title;if(current===stages.length-1)stop();}
+    buttons.forEach(b=>b.addEventListener('click',()=>{stop();render(Number(b.dataset.step));}));
+    $('previous').addEventListener('click',()=>{stop();render(current-1);});$('next').addEventListener('click',()=>{stop();render(current+1);});$('reset').addEventListener('click',()=>{stop();render(0);});
+    $('autoplay').addEventListener('click',()=>{if(timer!==null){stop();return;}if(current===stages.length-1)render(0);$('autoplay').textContent='暂停演示';$('autoplay').setAttribute('aria-pressed','true');$('autoplay').dataset.on='true';timer=setInterval(()=>render(current+1),4500);});
+    document.querySelector('.steps').addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;e.preventDefault();stop();let index=Number(e.target.closest('[data-step]')?.dataset.step??current);if(e.key==='Home')index=0;else if(e.key==='End')index=stages.length-1;else index+=['ArrowRight','ArrowDown'].includes(e.key)?1:-1;render(index);buttons[current].focus();});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});render(0,false);
+  </script>
+</body>
+</html>
