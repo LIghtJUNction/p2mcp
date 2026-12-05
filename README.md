@@ -61,7 +61,7 @@ p2mcp wrap codex exec "检查当前目录"
 
 包装命令从 `$XDG_CONFIG_HOME/p2mcp/p2mcp.toml` 读取 `codex_model` 指定的模型和监听地址。示例使用 `GPT-6.2-Astra-Pro`，旧配置省略该字段时沿用 `p2mcp-codex`。未设置 `XDG_CONFIG_HOME` 时使用 `~/.config/p2mcp/p2mcp.toml`。使用其他配置时，把 `--config /path/to/p2mcp.toml` 放在 `wrap` 前。可在 Codex 参数之前加 `--model-id ID`，仅为本次启动选择模型。模型协议应为 `openai_responses`，ID 填错时会列出可用的 Responses 模型 ID。如果 API 设置了 `token_env`，启动包装命令的终端也需要导出对应变量。
 
-p2mcp 把模型和服务地址作为本次 Codex 启动参数传入。可以在 `codex` 后继续传原有 CLI 参数，Codex 配置文件无需编辑。
+p2mcp 把模型、服务地址和权限作为本次 Codex 启动参数传入。默认使用 Codex 的完整访问模式（`sandbox_mode = "danger-full-access"` 和 `approval_policy = "never"`）。可以在 `codex` 后继续传原有 CLI 参数，Codex 配置文件无需编辑。
 
 Claude Code 可以在当前命令中指定 API 地址和模型。
 

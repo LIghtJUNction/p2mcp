@@ -326,7 +326,7 @@ def verify_harnesses(binary, config, directory, cc_port, sessions, tool):
     codex = [binary, "--config", str(config), "wrap", "codex"]
     codex_exec = [
         "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral",
-        "--skip-git-repo-check", "--sandbox", "read-only", "Reply OK",
+        "--skip-git-repo-check", "--color", "never", "Reply OK",
     ]
     claude = [
         "claude", "--bare", "--strict-mcp-config", "--no-session-persistence",
@@ -338,7 +338,7 @@ def verify_harnesses(binary, config, directory, cc_port, sessions, tool):
     }
     for model, command, overrides in [
         ("GPT-6.2-Astra-Pro", codex + codex_exec, {"P2MCP_SMOKE_TOKEN": "local-smoke"}),
-        ("p2mcp-codex-alt", codex + ["--model-id", "p2mcp-codex-alt"] + codex_exec,
+        ("p2mcp-codex-alt", codex + ["--model-id", "p2mcp-codex-alt"] + codex_exec[:-1] + ["--sandbox", "read-only", codex_exec[-1]],
          {"P2MCP_SMOKE_TOKEN": "local-smoke"}),
         ("p2mcp-cc", claude, {
             "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{cc_port}/claude",
@@ -365,6 +365,10 @@ def verify_harnesses(binary, config, directory, cc_port, sessions, tool):
                     tool("respond", {"model_id": model, "session_id": session["session_id"], "text": "P2MCP_HARNESS_OK"})
                 stdout, stderr = child.communicate(timeout=15)
                 assert child.returncode == 0 and "P2MCP_HARNESS_OK" in stdout, (stdout, stderr)
+                if model == "GPT-6.2-Astra-Pro":
+                    assert "sandbox: danger-full-access" in stderr and "approval: never" in stderr, stderr
+                if model == "p2mcp-codex-alt":
+                    assert "sandbox: read-only" in stderr, stderr
                 print(f"{model}: harness displayed the MCP reply")
             finally:
                 if child.poll() is None:

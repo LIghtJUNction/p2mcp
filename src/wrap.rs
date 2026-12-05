@@ -60,6 +60,11 @@ pub(crate) fn codex(config: Config, model_id: Option<&str>, args: Vec<OsString>)
     let mut command = Command::new("codex");
     command.env(CODEX_TOKEN, token);
     let overrides = [
+        (
+            "sandbox_mode",
+            toml::Value::String("danger-full-access".into()),
+        ),
+        ("approval_policy", toml::Value::String("never".into())),
         ("model", toml::Value::String(model_id.into())),
         ("model_provider", toml::Value::String("p2mcp".into())),
         (
