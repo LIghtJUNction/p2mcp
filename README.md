@@ -1,0 +1,109 @@
+# p2mcp
+
+p2mcp 把外部 AI 和 Codex、Claude Code 等 harness 连起来。harness 将它视为模型 API，外部 AI 则通过 MCP 接收请求并返回模型响应。
+
+```text
+外部 AI  ↔  MCP  ↔  p2mcp  ↔  AI API  ↔  harness
+```
+
+## Arch Linux
+
+```bash
+yay -S p2mcp
+install -Dm644 /usr/share/doc/p2mcp/p2mcp.example.toml ~/.config/p2mcp/p2mcp.toml
+systemctl --user enable --now p2mcp.service
+```
+
+服务读取 `~/.config/p2mcp/p2mcp.toml`。修改配置后运行 `systemctl --user restart p2mcp.service`。用 `journalctl --user -u p2mcp.service -f` 查看日志。需要令牌时，可在 `~/.config/p2mcp/environment` 设置对应的环境变量。
+
+前台运行用 `p2mcp -c ~/.config/p2mcp/p2mcp.toml`。从源码运行用 `cargo run --locked -- -c p2mcp.example.toml`，需要 Rust 1.99.1 或更新版本。
+
+## TOML 配置
+
+[配置示例](p2mcp.example.toml) 默认打开三个本地地址。
+
+| 端口 | 用途 | URL |
+| --- | --- | --- |
+| 7330 | MCP Streamable HTTP | `http://127.0.0.1:7330/mcp` |
+| 7331 | Codex 模型 `p2mcp-codex` | `http://127.0.0.1:7331/v1` |
+| 7332 | Claude Code 模型 `p2mcp-cc` | `http://127.0.0.1:7332` |
+
+每个 `[[models]]` 配置 `id`、`host`、`port` 和 `protocol`。协议可以是 `openai_responses`、`anthropic_messages` 或 `openai_chat`。模型 ID 全局唯一。同一个 harness 地址可配多个模型，它们共用该地址的 API 令牌。OpenAI 协议的 base URL 以 `/v1` 结尾，Anthropic 客户端会自行加上 `/v1/messages`。
+
+MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp。
+
+```json
+{
+  "mcpServers": {
+    "p2mcp": {
+      "command": "p2mcp",
+      "args": ["--config", "/absolute/path/p2mcp.toml", "--stdio"]
+    }
+  }
+}
+```
+
+`--stdio` 加上 `[mcp]` 会同时开启两种 MCP 传输，两个客户端共享同一进程的缓冲区。只用 stdio 时可去掉 `[mcp]`。后台已占用端口时，用 HTTP 接入正在运行的服务。stdio 客户端断开后，它启动的 p2mcp 进程会退出。
+
+监听器可用 `token_env` 引用环境变量。配置后客户端发送 `Authorization: Bearer <token>` 或 `x-api-key`。若要从其他机器访问，给监听器设定可访问的网络地址和令牌，通过 HTTPS 反向代理访问。
+
+## 接入 harness
+
+Codex 的 `config.toml` 可使用以下配置。选用模型 `p2mcp-codex` 后，Codex 会向 p2mcp 发送 Responses API 请求。
+
+```toml
+model = "p2mcp-codex"
+model_provider = "p2mcp"
+
+[model_providers.p2mcp]
+name = "p2mcp"
+base_url = "http://127.0.0.1:7331/v1"
+wire_api = "responses"
+supports_websockets = false
+env_key = "P2MCP_CODEX_TOKEN"
+```
+
+```bash
+export P2MCP_CODEX_TOKEN=local-p2mcp
+```
+
+Claude Code 可以在当前命令中指定 API 地址和模型。
+
+```bash
+ANTHROPIC_BASE_URL=http://127.0.0.1:7332 \
+ANTHROPIC_AUTH_TOKEN=local-p2mcp \
+ANTHROPIC_DEFAULT_SONNET_MODEL=p2mcp-cc \
+ANTHROPIC_CUSTOM_MODEL_OPTION=p2mcp-cc \
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+claude --model sonnet
+```
+
+两条命令使用的 `local-p2mcp` 是本地示例值。启用服务端认证时，把它换成对应监听器设置的令牌。
+
+## MCP 工具
+
+| 工具 | 入参 | 行为 |
+| --- | --- | --- |
+| `list_models` | 无 | 返回模型 ID、协议、积压数和活跃请求数 |
+| `list_sessions` | 可选 `model_id` | 返回仍在等待响应的 harness 请求 |
+| `receive` | `model_id` | 按到达顺序取走该模型积压的请求，包含原始请求 JSON |
+| `respond` | `model_id`、可选 `session_id`，以及下列一种响应 | 把响应交给正在等待的 harness 请求 |
+
+`respond` 接受以下三种响应形式。
+
+- `text` 发送助手文本。zconv 根据协议和请求的 streaming 模式编码响应。
+- `response_json` 发送原生完整 JSON 对象，用于非流式请求。
+- `response_sse` 发送原生完整 SSE 帧串，用于流式请求。包含协议的终止事件，每帧以空行结束。
+
+`session_id` 标识单次模型请求。有多个活跃请求时必须指定它。无活跃请求、目标已超时或已回复时，`respond` 返回 MCP 工具错误。p2mcp 可从 harness 的会话请求头读取 `conversation_id`，自定义客户端也可传 `X-P2MCP-Conversation-Id`。MCP 可以用它关联跨轮次的请求。
+
+缓冲区在进程内维护。harness 断开或超时后，未取走的请求仍可由 `receive` 读到，并标记 `active: false`。超时由 `response_timeout_secs` 控制，默认 300 秒。每个模型最多积压 64 条请求和 16 MiB 请求体，最多 32 个请求同时等待。单个请求体上限为 4 MiB。缓冲区满时，新请求收到 HTTP 429，已积压的请求仍可读取。
+
+## 本地验证
+
+```bash
+cargo build --locked
+python tests/smoke.py "$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)/debug/p2mcp"
+```
+
+测试脚本追加 `--harnesses` 会用已安装的 Codex 和 Claude Code，验证两者能显示经 MCP 返回的响应。

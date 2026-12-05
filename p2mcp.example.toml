@@ -1,0 +1,26 @@
+response_timeout_secs = 300
+
+[mcp]
+host = "127.0.0.1"
+port = 7330
+# token_env = "P2MCP_MCP_TOKEN"
+
+[[models]]
+id = "p2mcp-codex"
+host = "127.0.0.1"
+port = 7331
+protocol = "openai_responses"
+# token_env = "P2MCP_CODEX_TOKEN"
+
+[[models]]
+id = "p2mcp-cc"
+host = "127.0.0.1"
+port = 7332
+protocol = "anthropic_messages"
+# token_env = "P2MCP_CC_TOKEN"
+
+# [[models]]
+# id = "p2mcp-chat"
+# host = "127.0.0.1"
+# port = 7333
+# protocol = "openai_chat"

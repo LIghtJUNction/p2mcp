@@ -1,0 +1,13 @@
+[Unit]
+Description=p2mcp AI harness bridge
+After=network.target
+
+[Service]
+Type=exec
+EnvironmentFile=-%h/.config/p2mcp/environment
+ExecStart=/usr/bin/p2mcp --config %h/.config/p2mcp/p2mcp.toml
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=default.target
