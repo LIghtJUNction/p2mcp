@@ -137,7 +137,7 @@ fn main() -> Result<()> {
             )
         }
         None => {
-            let path = args.config.unwrap_or_else(|| PathBuf::from("p2mcp.toml"));
+            let path = args.config.map_or_else(Config::user_path, Ok)?;
             server::run(path, args.stdio)
         }
     }

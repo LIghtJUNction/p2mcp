@@ -224,6 +224,7 @@ protocol = "openai_chat"
                     verify_workspaces(pool, codex_port, codex_auth, sessions, tool)
                     verify_cursor_views(pool, codex_port, chat_port, codex_auth, sessions, tool)
                     verify_compact_replies(pool, codex_port, chat_port, codex_auth, sessions, tool)
+                    verify_codex_control(pool, codex_port, codex_auth, sessions, tool)
 
                     first = pool.submit(request, chat_port, "/v1/chat/completions", {
                         "model": "p2mcp-chat", "messages": [{"role": "user", "content": "first"}],
@@ -485,6 +486,14 @@ def verify_compact_replies(pool, port, chat_port, auth, sessions, tool):
                 ([calls[0], calls[0]], "must be unique"),
             ]:
                 tool("respond", {**target, "tool_calls": invalid}, error=error)
+            if model != "GPT-6.2-Astra-Pro":
+                tool("respond", {**target, "tool_calls": [{**calls[0], "namespace": "example"}]},
+                     error="require OpenAI Responses")
+                tool("respond", {**target, "tool_calls": [
+                    {"id": "custom", "name": "raw", "type": "custom", "input": "hello"},
+                ]}, error="require OpenAI Responses")
+                tool("respond", {**target, "tool_calls": calls, "text": "progress"},
+                     error="requires OpenAI Responses")
             tool("respond", {**target, "tool_calls": calls})
             status, body = pending.result()
             assert status == 200, (status, body)
@@ -511,6 +520,116 @@ def verify_compact_replies(pool, port, chat_port, auth, sessions, tool):
                            for choice in frame.get("choices", []))
         assert text == escaped, (model, len(text), len(escaped))
         print(f"{model}: compact parallel tool replies and escaped streaming text passed")
+
+
+def verify_codex_control(pool, port, auth, sessions, tool):
+    # Native schemas: openai/codex rust-v0.174.0, protocol/models.rs and tools/responses_api.rs.
+    model = "GPT-6.2-Astra-Pro"
+    progress = "先检查工具结果，再继续修改。"
+    patch = '*** Begin Patch\n*** Add File: note.txt\n+中文 "quoted" \\\\ literal\n*** End Patch\n'
+    calls = [
+        {"id": "call_namespaced", "namespace": "mcp__fixture", "name": "inspect",
+         "arguments": {"path": "中文 /tmp", "nested": {"enabled": True}}},
+        {"id": "call_custom", "namespace": "editor", "name": "apply_patch",
+         "type": "custom", "input": patch},
+        {"id": "call_plain", "name": "exec_command", "arguments": {"cmd": "pwd"}},
+        {"id": "call_empty", "name": "raw", "type": "custom", "input": ""},
+    ]
+    function = {"type": "function", "description": "Fixture", "strict": False,
+                "parameters": {"type": "object", "properties": {}}}
+    custom = {"type": "custom", "description": "Fixture",
+              "format": {"type": "grammar", "syntax": "lark",
+                         "definition": "start: RAW?\nRAW: /[\\s\\S]+/"}}
+    definitions = [
+        {"type": "namespace", "name": "mcp__fixture", "description": "Fixture",
+         "tools": [{**function, "name": "inspect"}]},
+        {"type": "namespace", "name": "editor", "description": "Fixture",
+         "tools": [{**custom, "name": "apply_patch"}]},
+        {**function, "name": "exec_command"},
+        {**custom, "name": "raw"},
+    ]
+    for streaming in (False, True):
+        for text in (None, progress):
+            payload = {
+                "model": model, "stream": streaming, "tools": definitions,
+                "input": [{"role": "user", "content": "exercise native tool control"}],
+                "client_metadata": {"thread_id": "codex-control"},
+            }
+            pending = pool.submit(request, port, "/codex/v1/responses", payload, auth)
+            active = wait_for(lambda: sessions(model))[0]
+            received = tool("receive", {"request_id": active["request_id"], "include_tools": True})
+            assert received["requests"][0]["request"] == payload
+            target = {"session_hash": received["session_hash"]}
+            invalid = [
+                ({"id": "bad", "name": "inspect"}, "require arguments"),
+                ({**calls[0], "input": "wrong kind"}, "must not include input"),
+                ({"id": "bad", "name": "apply_patch", "type": "custom"}, "require input"),
+                ({**calls[1], "arguments": {}}, "must not include arguments"),
+                ({**calls[0], "namespace": ""}, "namespace must not be empty"),
+            ]
+            for call, message in invalid:
+                tool("respond", {**target, "tool_calls": [call]}, error=message)
+            assert any(item["request_id"] == active["request_id"] for item in sessions(model))
+            reply = {**target, "tool_calls": calls}
+            if text is not None:
+                reply["text"] = text
+            assert tool("respond", reply)["delivered"]
+            status, body = pending.result()
+            assert status == 200, (status, body)
+            frames = []
+            if streaming:
+                frames = [json.loads(line[6:]) for line in body.splitlines()
+                          if line.startswith("data: ")]
+                assert frames[-1]["type"] == "response.completed"
+                assert [frame["sequence_number"] for frame in frames] == list(range(len(frames)))
+                response = frames[-1]["response"]
+                done = [frame["item"] for frame in frames if frame["type"] == "response.output_item.done"]
+                assert done == response["output"]
+                added = [frame["item"] for frame in frames if frame["type"] == "response.output_item.added"]
+                assert [item["id"] for item in added] == [item["id"] for item in done]
+            else:
+                response = json.loads(body)
+            assert isinstance(response["id"], str) and response["id"].startswith("resp_")
+            assert response["status"] == "completed" and response["model"] == model
+            output = response["output"]
+            assert len({item["id"] for item in output}) == len(output)
+            if text is not None:
+                assert output[0]["type"] == "message" and output[0]["phase"] == "commentary"
+                assert output[0]["content"][0]["text"] == text
+                if streaming:
+                    assert "".join(frame["delta"] for frame in frames
+                                   if frame["type"] == "response.output_text.delta") == text
+            tool_items = output[1:] if text is not None else output
+            assert len(tool_items) == len(calls)
+            results = []
+            for call, item in zip(calls, tool_items):
+                is_custom = call.get("type") == "custom"
+                expected_type = "custom_tool_call" if is_custom else "function_call"
+                assert item["type"] == expected_type
+                assert item["call_id"] == call["id"] and item["name"] == call["name"]
+                assert item.get("namespace") == call.get("namespace")
+                if "namespace" not in call:
+                    assert "namespace" not in item
+                field = "input" if is_custom else "arguments"
+                if is_custom:
+                    assert item["input"] == call["input"] and "arguments" not in item
+                else:
+                    assert isinstance(item["arguments"], str) and "input" not in item
+                    assert json.loads(item["arguments"]) == call["arguments"]
+                if streaming:
+                    event = "response.custom_tool_call_input.delta" if is_custom else "response.function_call_arguments.delta"
+                    assert "".join(frame["delta"] for frame in frames
+                                   if frame["type"] == event and frame["item_id"] == item["id"]) == item[field]
+                results.append({"type": f"{expected_type}_output", "call_id": call["id"],
+                                "output": "fixture result " + call["id"]})
+            followup = {**payload, "input": payload["input"] + output + results}
+            pending = pool.submit(request, port, "/codex/v1/responses", followup, auth)
+            active = wait_for(lambda: sessions(model))[0]
+            received = tool("receive", {"request_id": active["request_id"]})
+            assert received["requests"][0]["request"] == followup
+            tool("respond", {"session_hash": received["session_hash"], "text": "P2MCP_CONTROL_DONE"})
+            status, body = pending.result()
+            assert status == 200 and "P2MCP_CONTROL_DONE" in body, (status, body)
 
 
 def verify_workspaces(pool, port, auth, sessions, tool):
@@ -793,11 +912,25 @@ def verify_harnesses(binary, config, directory, cc_port, sessions, tool):
                         "description": "Verify the p2mcp tool round trip",
                     }}
                 else:
-                    assert any(item.get("name") == "exec_command" for item in native["tools"]), native["tools"]
+                    definitions = []
+                    for item in native["tools"]:
+                        if item.get("type") == "namespace":
+                            definitions.extend((item["name"], child) for child in item["tools"])
+                        else:
+                            definitions.append((None, item))
+                    matches = [(namespace, item) for namespace, item in definitions
+                               if item.get("type") == "function" and item.get("name") == "exec_command"]
+                    assert matches, native["tools"]
+                    namespace, _ = matches[0]
                     call = {"id": call_id, "name": "exec_command", "arguments": {
                         "cmd": f"printf {marker}", "max_output_tokens": 100, "yield_time_ms": 1000,
                     }}
-                tool("respond", {"session_hash": received["session_hash"], "tool_calls": [call]})
+                    if namespace is not None:
+                        call["namespace"] = namespace
+                reply = {"session_hash": received["session_hash"], "tool_calls": [call]}
+                if model != "p2mcp-cc":
+                    reply["text"] = "Checking the command result."
+                tool("respond", reply)
                 next_session = wait_for(lambda: sessions(model) or child.poll() is not None)
                 assert isinstance(next_session, list), (model, child.communicate(timeout=1))
                 received = tool("receive", {

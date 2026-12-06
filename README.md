@@ -45,8 +45,12 @@ systemctl --user enable --now p2mcp.service
 前台运行：
 
 ```bash
-p2mcp --config "${XDG_CONFIG_HOME:-$HOME/.config}/p2mcp/p2mcp.toml"
+p2mcp
 ```
+
+服务、`--stdio`、`wrap` 和 `config reset` 默认使用同一份用户配置：
+`$XDG_CONFIG_HOME/p2mcp/p2mcp.toml`，未设置时为 `~/.config/p2mcp/p2mcp.toml`。
+使用 `p2mcp --config /path/to/p2mcp.toml` 可显式选择其他文件。
 
 从源码运行用 `cargo run --locked -- -c p2mcp.example.toml`，需要 Rust 1.99.1 或更新版本。分发或安装二进制时，一并提供 `contrib/codex/LICENSE` 和 `contrib/codex/NOTICE`；安装器和 AUR 包均包含这些文件。
 
@@ -165,9 +169,9 @@ p2mcp -c ~/.config/p2mcp/p2mcp.toml install ssmcp \
   --host user@ssmcp.example.com
 ```
 
-将示例中的 `user` 和 `ssmcp.example.com` 替换为自己的 SSMCP 用户名和主机。
+将示例中的 `user@ssmcp.example.com` 替换为正在发布的完整 SSMCP 目标。`--host` 对应配置中的 `[hosts."user@server"]`，需要与该发布进程的目标一致。向另一个接收端发布时，对那个 `user@server` 再运行一次安装命令；两个目标可以引用同一个本地资源。
 
-SSMCP 配置默认使用 `$XDG_CONFIG_HOME/ssmcp/config.toml`，未设置绝对路径的 `XDG_CONFIG_HOME` 时使用 `~/.config/ssmcp/config.toml`。`--ssmcp-config` 可以指定其他文件。
+SSMCP 配置默认使用 `$XDG_CONFIG_HOME/ssmcp/config.toml`，未设置绝对路径的 `XDG_CONFIG_HOME` 时使用 `~/.config/ssmcp/config.toml`。发布进程通过 `ssmcp -F FILE` 使用其他配置时，将同一文件传给 `--ssmcp-config`。
 
 ```bash
 p2mcp -c /path/to/p2mcp.toml install ssmcp \
@@ -198,7 +202,23 @@ bearer_token_env_var = "P2MCP_MCP_TOKEN"
 "/p2mcp" = "resource:/local/p2mcp"
 ```
 
-运行 p2mcp 服务，并用 `ssmcp user@ssmcp.example.com` 发布后，外部 MCP 客户端可连接 `https://ssmcp.example.com/mcp/p2mcp`。通过 SSMCP 的根目录接入时，先执行 `exec /p2mcp`，再调用 `list_models` 或 `list_sessions`。SSMCP 会按其配置热重载机制读取修改后的挂载。
+运行 p2mcp 服务，并用 `ssmcp user@ssmcp.example.com` 发布后，SSMCP 直接转发到本地 `/mcp`。外部客户端可以连接 `https://ssmcp.example.com/mcp/p2mcp`；这个地址使用账号根入口对应的发布端。需要选择同一账号的特定设备时，使用 `https://ssmcp.example.com/mcp/_hosts/DEVICE/p2mcp`。
+
+通过 SSMCP 根目录的 `shell` 接入时，先选择挂载，再复用返回的 `context`：
+
+```text
+exec /p2mcp
+resume CONTEXT call list_sessions {"workspace":"/absolute/workspace","active":true}
+resume CONTEXT call receive {"request_id":"REQUEST_ID"}
+```
+
+把 `CONTEXT` 替换为 `exec` 返回的上下文，把 `REQUEST_ID` 替换为目标会话当前请求的 ID。随后仍通过 `resume CONTEXT call respond {...}` 回复；响应格式见下节。SSMCP 的 `context` 保存选中的挂载，p2mcp 的 `session_hash` 标识单次模型请求，两者用途不同。首次 `receive` 获取工具定义，后续沿用返回的 `cursor` 读取增量，工具定义有变化时会随增量返回。
+
+同一账号连接多台设备时，按 [SSMCP 的设备接入说明](https://github.com/LIghtJUNction/ssmcp/blob/741684fd3c8a87dbe4ad18f7cc5b97ef57a0c442/README.zh-CN.md)运行 `ls /_hosts` 找到设备，再用 `exec /_hosts/DEVICE/p2mcp` 选择它；后续命令原样使用返回的 `DEVICE:context`。设置 SSMCP 的 `publisher_name` 可保持设备路径稳定。设备列表与命名需要支持这些功能的 SSMCP 版本；`publisher_name` 从 0.12.18 开始支持。
+
+前台和普通 `ssmcp --background` 发布端会重新读取配置中的挂载，连续两次轮询读到相同内容后应用。使用 systemd credentials 的 `--system-background` 发布端需要重启对应服务。连接目标、端口、CA、设备名或 `tunnel_connect` 有变化时也需要重启发布端。挂载没有出现时，先核对实际发布进程的配置路径、目标和版本，再检查日志中的 `reloaded mounts` 或 `reload rejected`；旧二进制不能读取新版本增加的配置字段。
+
+重启 SSMCP 发布进程后，原来的 `context` 会失效。重新 `exec` 挂载，再用 `list_sessions` 按工作区或 `conversation_id` 找回仍在运行的 harness 请求。p2mcp 和 harness 由独立服务或终端运行时，可以保留它们的进程；p2mcp 的请求超时仍按其配置计时。
 
 ## MCP 工具
 
@@ -225,17 +245,67 @@ HTTP 和 stdio 提供同样的四个工具。MCP 的 `tools/list` 返回每个�
 | `receive` | `cursor` | 字符串 | 可选，沿用前一次响应返回的 cursor 请求增量 |
 | `receive` | `include_tools` | 布尔值 | 可选，`true` 强制返回工具定义，`false` 省略，缺省跟随 cursor 去重 |
 | `respond` | `text` | 字符串 | 助手文本，由服务按请求的协议和流式模式编码 |
-| `respond` | `tool_calls` | 对象数组 | 一个或多个工具调用。每项包含非空字符串 `id`、`name` 和对象 `arguments`，同一次回复中的 ID 必须唯一 |
+| `respond` | `tool_calls` | 对象数组 | 工具调用，包含非空 `id`、`name`；默认函数调用传对象 `arguments`。OpenAI Responses 还支持 `namespace`，以及 `type: "custom"` 配合原始字符串 `input`。调用 ID 必须唯一 |
 | `respond` | `response_json` | 对象 | 非流式请求的原生完整 JSON 响应 |
 | `respond` | `response_sse` | 字符串 | 流式请求的原生完整 SSE 帧。包含协议的终止事件，每帧以空行结束 |
 
-`receive` 和 `respond` 必须在 `request_id`、`session_id`、`session_hash` 中选一个。使用短哈希时省略 `model_id`。`respond` 必须在 `text`、`tool_calls`、`response_json`、`response_sse` 中选一个。
+`receive` 和 `respond` 必须在 `request_id`、`session_id`、`session_hash` 中选一个。使用短哈希时省略 `model_id`。`respond` 选择快捷文本、快捷工具调用或一种完整原生响应。OpenAI Responses 的 `text` 可以和 `tool_calls` 一起发送；此时文本是工具调用前的 `commentary`。完整的 `response_json`、`response_sse` 各自独立使用。
 
 例如，Claude Code 的 Bash 调用可以直接发送下面的参数。工具名和参数来自当前 harness 提供的定义；p2mcp 自动生成对应的 JSON 或 SSE，包括调用 ID 和结束事件。
 
 ```json
 {"session_hash":"QkUjpfUTjLg","tool_calls":[{"id":"call_check","name":"Bash","arguments":{"command":"printf P2MCP_OK","description":"Check the bridge"}}]}
 ```
+
+### 控制 Codex 的工具循环
+
+先用完整工作目录筛选活跃请求，再调用 `receive` 并保留工具定义。Codex 的 `tools` 可以同时包含顶层函数、命名空间和自定义工具。调用命名空间内的工具时，将外层 `name` 放入 `namespace`，内层工具名放入 `name`；按原值传递两个字段。
+
+快捷 `tool_calls` 支持以下形式：
+
+| 类型 | 字段 | 编码 |
+| --- | --- | --- |
+| 函数 | `id`、`name`、`arguments`；`type` 可省略或为 `"function"` | `function_call`，参数编码为 JSON 字符串 |
+| 自定义工具 | `id`、`name`、`type: "custom"`、`input` | `custom_tool_call`，`input` 保留换行、引号和 Unicode 原文 |
+| 命名空间 | 在上述调用中增加 `namespace` | 保留原生命名空间字段 |
+
+函数调用使用 `arguments`，自定义工具使用 `input`，两者互斥。命名空间、自定义工具及文本与工具混合响应用于 OpenAI Responses；其他协议遇到这些扩展会返回明确错误，并保留活跃请求供修正。
+
+例如，在一次回复中说明进度并让 Codex 运行它当前提供的 `exec_command`：
+
+```json
+{
+  "session_hash": "QkUjpfUTjLg",
+  "text": "先检查当前工作目录。",
+  "tool_calls": [
+    {
+      "id": "call_pwd",
+      "name": "exec_command",
+      "arguments": {"cmd": "pwd"}
+    }
+  ]
+}
+```
+
+命名空间工具项可以写为 `{"id":"call_inspect","namespace":"mcp__example","name":"inspect","arguments":{"path":"."}}`。`mcp__example` 和 `inspect` 是示例名，实际值取自本次 `receive` 返回的定义。对于 Codex 提供的 `apply_patch` 自定义工具，直接发送补丁文本：
+
+```json
+{
+  "session_hash": "QkUjpfUTjLg",
+  "tool_calls": [
+    {
+      "id": "call_patch",
+      "type": "custom",
+      "name": "apply_patch",
+      "input": "*** Begin Patch\n*** Add File: note.txt\n+hello\n*** End Patch\n"
+    }
+  ]
+}
+```
+
+Codex 执行后会发出下一次模型请求。再次筛选同一会话的活跃请求，调用 `receive`，按 `call_id` 检查历史中的 `function_call_output` 或 `custom_tool_call_output`；根据真实结果继续调用工具，完成后发送仅含 `text` 的回复。每轮使用新请求返回的 `request_id` 或 `session_hash`。工具权限和审批仍由原 Codex 会话处理。
+
+这些字段对齐 [Codex 0.174.0 的原生响应类型](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/protocol/src/models.rs)与[工具声明](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tools/src/responses_api.rs)。快捷回复自动生成 JSON 或带完整终止事件的 SSE；需要其他原生事件时仍可使用 `response_sse`。
 
 `request_id` 标识单次模型请求，`session_id` 是兼容名称。首次调用 `receive` 或 `respond` 时，传入 `list_sessions` 枚举出的请求 ID。
 

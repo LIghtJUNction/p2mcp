@@ -76,9 +76,10 @@ struct ReplyArgs {
     session_id: Option<Uuid>,
     /// Short ID returned by an earlier receive or respond. Use by itself.
     session_hash: Option<String>,
-    /// Plain assistant text. Encoded for the harness's protocol and streaming mode.
+    /// Assistant text. With tool_calls, OpenAI Responses emits it as commentary before the calls.
     text: Option<String>,
-    /// Function calls encoded for the request protocol and streaming mode. Choose only one reply form.
+    /// Tool calls with id/name and function arguments, or type=custom and raw input.
+    /// OpenAI Responses also preserves namespace and accepts accompanying text.
     tool_calls: Option<Vec<ToolCall>>,
     /// Complete native JSON response for a non-streaming request.
     response_json: Option<serde_json::Map<String, Value>>,

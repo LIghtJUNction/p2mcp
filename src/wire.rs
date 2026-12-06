@@ -59,12 +59,26 @@ impl Protocol {
     }
 }
 
+#[derive(Clone, Copy, Default, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ToolCallKind {
+    #[default]
+    Function,
+    Custom,
+}
+
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ToolCall {
     pub id: String,
     pub name: String,
-    pub arguments: serde_json::Map<String, Value>,
+    /// Exact namespace from the request's tool definition; OpenAI Responses only.
+    pub namespace: Option<String>,
+    /// Defaults to function. Custom tools take raw input instead of arguments.
+    #[serde(default, rename = "type")]
+    pub kind: ToolCallKind,
+    pub arguments: Option<serde_json::Map<String, Value>>,
+    pub input: Option<String>,
 }
 
 pub(crate) struct WireReply {
@@ -89,7 +103,7 @@ impl WireReply {
         ) {
             (Some(text), None, None, None, true) => text_stream(session, &text)?,
             (Some(text), None, None, None, false) => text_json(session, &text)?,
-            (None, Some(calls), None, None, _) => tool_reply(session, &calls)?,
+            (text, Some(calls), None, None, _) => tool_reply(session, text.as_deref(), &calls)?,
             (None, None, Some(response), None, false) => {
                 ensure!(response.is_object(), "response_json must be a JSON object");
                 let payload = serde_json::to_vec(&response)?;
@@ -105,7 +119,9 @@ impl WireReply {
             (None, None, None, Some(_), false) => {
                 bail!("harness requested JSON; use response_json or text")
             }
-            _ => bail!("provide exactly one of text, tool_calls, response_json, or response_sse"),
+            _ => bail!(
+                "provide exactly one reply form: text, tool_calls, text with tool_calls, response_json, or response_sse"
+            ),
         };
         Ok(Self {
             content_type: if session.stream {
@@ -118,7 +134,7 @@ impl WireReply {
     }
 }
 
-fn tool_reply(session: &Session, calls: &[ToolCall]) -> Result<Vec<u8>> {
+fn tool_reply(session: &Session, text: Option<&str>, calls: &[ToolCall]) -> Result<Vec<u8>> {
     ensure!(!calls.is_empty(), "tool_calls must not be empty");
     let mut ids = std::collections::BTreeSet::new();
     for call in calls {
@@ -127,7 +143,34 @@ fn tool_reply(session: &Session, calls: &[ToolCall]) -> Result<Vec<u8>> {
             "tool call id and name must not be empty"
         );
         ensure!(ids.insert(&call.id), "tool call IDs must be unique");
+        ensure!(
+            call.namespace.as_ref().is_none_or(|name| !name.is_empty()),
+            "tool namespace must not be empty"
+        );
+        match call.kind {
+            ToolCallKind::Function => ensure!(
+                call.arguments.is_some() && call.input.is_none(),
+                "function tool calls require arguments and must not include input"
+            ),
+            ToolCallKind::Custom => ensure!(
+                call.input.is_some() && call.arguments.is_none(),
+                "custom tool calls require input and must not include arguments"
+            ),
+        }
     }
+    if session.protocol == Protocol::OpenaiResponses {
+        return responses_tool_reply(session, text, calls);
+    }
+    ensure!(
+        text.is_none(),
+        "text with tool_calls requires OpenAI Responses"
+    );
+    ensure!(
+        calls
+            .iter()
+            .all(|call| call.namespace.is_none() && call.kind == ToolCallKind::Function),
+        "namespace and custom tool calls require OpenAI Responses"
+    );
     if session.stream {
         let mut payload = Vec::new();
         let mut events = vec![Event {
@@ -187,6 +230,146 @@ fn tool_reply(session: &Session, calls: &[ToolCall]) -> Result<Vec<u8>> {
             calls.len(),
         )
     }
+}
+
+// Keep Responses-only fields out of the Chat conversion path.
+fn responses_tool_reply(
+    session: &Session,
+    text: Option<&str>,
+    calls: &[ToolCall],
+) -> Result<Vec<u8>> {
+    let mut items = Vec::new();
+    if let Some(text) = text {
+        items.push(json!({
+            "type": "message", "id": format!("msg_{}", session.session_id.simple()),
+            "role": "assistant", "status": "completed", "phase": "commentary",
+            "content": [{"type": "output_text", "text": text, "annotations": []}],
+        }));
+    }
+    for (index, call) in calls.iter().enumerate() {
+        let mut item = json!({
+            "type": match call.kind {
+                ToolCallKind::Function => "function_call",
+                ToolCallKind::Custom => "custom_tool_call",
+            },
+            "id": format!("tool_{}_{index}", session.session_id.simple()),
+            "call_id": call.id, "name": call.name, "status": "completed",
+        });
+        if let Some(namespace) = &call.namespace {
+            item["namespace"] = json!(namespace);
+        }
+        match call.kind {
+            ToolCallKind::Function => {
+                item["arguments"] = json!(serde_json::to_string(&call.arguments)?);
+            }
+            ToolCallKind::Custom => item["input"] = json!(call.input),
+        }
+        items.push(item);
+    }
+    let response = json!({
+        "id": response_id(session), "object": "response", "status": "completed",
+        "created_at": session.received_at, "model": session.model_id, "output": items,
+    });
+    if !session.stream {
+        let body = serde_json::to_vec(&response)?;
+        ensure!(
+            body.len() <= MAX_BODY_BYTES,
+            "JSON response exceeds byte limit"
+        );
+        return Ok(body);
+    }
+
+    let mut body = Vec::new();
+    let mut sequence = 0;
+    let mut emit = |kind: &str, mut event: Value| -> Result<()> {
+        event["type"] = json!(kind);
+        event["sequence_number"] = json!(sequence);
+        sequence += 1;
+        let frame = format!("event: {kind}\ndata: {event}\n\n");
+        ensure!(
+            frame.len() <= MAX_BODY_BYTES - body.len(),
+            "streaming reply exceeds byte limit"
+        );
+        body.extend_from_slice(frame.as_bytes());
+        Ok(())
+    };
+    let mut started = response.clone();
+    started["status"] = json!("in_progress");
+    started["output"] = json!([]);
+    emit("response.created", json!({"response": started}))?;
+    for (index, item) in response["output"]
+        .as_array()
+        .expect("response output")
+        .iter()
+        .enumerate()
+    {
+        let message = item["type"] == "message";
+        let mut added = item.clone();
+        added["status"] = json!("in_progress");
+        if message {
+            added["content"] = json!([]);
+        } else if item["type"] == "function_call" {
+            added["arguments"] = json!("");
+        } else {
+            added["input"] = json!("");
+        }
+        emit(
+            "response.output_item.added",
+            json!({"output_index": index, "item": added}),
+        )?;
+        if message {
+            let part = &item["content"][0];
+            emit(
+                "response.content_part.added",
+                json!({
+                    "item_id": item["id"], "output_index": index, "content_index": 0,
+                    "part": {"type": "output_text", "text": "", "annotations": []},
+                }),
+            )?;
+            emit(
+                "response.output_text.delta",
+                json!({
+                    "item_id": item["id"], "output_index": index, "content_index": 0,
+                    "delta": part["text"],
+                }),
+            )?;
+            emit(
+                "response.output_text.done",
+                json!({
+                    "item_id": item["id"], "output_index": index, "content_index": 0,
+                    "text": part["text"],
+                }),
+            )?;
+            emit(
+                "response.content_part.done",
+                json!({
+                    "item_id": item["id"], "output_index": index, "content_index": 0, "part": part,
+                }),
+            )?;
+        } else {
+            let (field, event) = if item["type"] == "function_call" {
+                ("arguments", "response.function_call_arguments")
+            } else {
+                ("input", "response.custom_tool_call_input")
+            };
+            emit(
+                &format!("{event}.delta"),
+                json!({
+                    "item_id": item["id"], "call_id": item["call_id"],
+                    "output_index": index, "delta": item[field],
+                }),
+            )?;
+            let mut done = json!({"item_id": item["id"], "output_index": index});
+            done[field] = item[field].clone();
+            emit(&format!("{event}.done"), done)?;
+        }
+        emit(
+            "response.output_item.done",
+            json!({"output_index": index, "item": item}),
+        )?;
+    }
+    emit("response.completed", json!({"response": response}))?;
+    Ok(body)
 }
 
 fn append_span(payload: &mut Vec<u8>, bytes: &[u8]) -> EventText {

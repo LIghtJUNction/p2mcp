@@ -6,9 +6,12 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import subprocess
 import tempfile
 import tomllib
+
+from smoke import ports, rpc, start_mcp
 
 
 HOST = "user@ssmcp.example.com"
@@ -52,6 +55,51 @@ def snapshot(path):
     return path.read_bytes(), path.stat().st_mtime_ns
 
 
+def verify_server_config(binary, root, env):
+    config_home = root / "server-config"
+    default = config_home / "p2mcp/p2mcp.toml"
+    default.parent.mkdir(parents=True)
+    alternate = root / "explicit-server.toml"
+    for path, model in ((default, "user-config"), (alternate, "explicit-config")):
+        port = ports(1)[0]
+        path.write_text(
+            f'model_id = "{model}"\nhost = "127.0.0.1"\nport = {port}\n'
+            '[mcp]\n[apis.responses]\nprotocol = "openai_responses"\n',
+            encoding="utf-8",
+        )
+    work = root / "unrelated-directory"
+    work.mkdir()
+    (work / "p2mcp.toml").write_text("invalid = [", encoding="utf-8")
+    server_env = {**env, "XDG_CONFIG_HOME": str(config_home),
+                  "XDG_STATE_HOME": str(root / "server-state")}
+    for arguments, expected in (([], "user-config"), (["-c", str(alternate)], "explicit-config")):
+        with subprocess.Popen([binary, *arguments, "--stdio"], cwd=work, env=server_env,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as bridge:
+            try:
+                def send(message):
+                    bridge.stdin.write(json.dumps(message) + "\n")
+                    bridge.stdin.flush()
+                    if "id" not in message:
+                        return None
+                    ready, _, _ = select.select([bridge.stdout], [], [], 10)
+                    assert ready, "server did not reply using the selected configuration"
+                    line = bridge.stdout.readline()
+                    assert line, "server exited before MCP initialization"
+                    return json.loads(line)
+
+                start_mcp(send)
+                response = send(rpc("tools/call", {"name": "list_models", "arguments": {}}))
+                models = response["result"]["structuredContent"]["models"]
+                assert {model["model_id"] for model in models} == {expected}, response
+                bridge.stdin.close()
+                assert bridge.wait(timeout=10) == 0, bridge.stderr.read()
+            finally:
+                if bridge.poll() is None:
+                    bridge.terminate()
+                    bridge.wait(timeout=5)
+
+
 def verify(binary, example):
     source = example.read_text(encoding="utf-8")
     settings = tomllib.loads(source)
@@ -81,6 +129,8 @@ def verify(binary, example):
         run([binary, "-c", str(custom_path), "config", "reset"], reset_env)
         assert custom_path.read_text(encoding="utf-8") == source
         assert snapshot(default_path) == before
+
+        verify_server_config(binary, root, env)
 
         p2mcp_config = root / "p2mcp.toml"
         p2mcp_config.write_text(source.replace("127.0.0.1", "0.0.0.0"), encoding="utf-8")
