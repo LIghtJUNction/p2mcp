@@ -358,8 +358,8 @@ def run_harness(binary, template, case, timeout):
         config_text = re.sub(r"(?m)^port\s*=\s*\d+\s*$", f"port = {port}", template.read_text())
         config_text = re.sub(r"(?m)^response_timeout_secs\s*=\s*\d+", f"response_timeout_secs = {int(timeout) + 10}", config_text)
         config_data = tomllib.loads(config_text)
-        require(config_data.get("listen", {}).get("port") == port, "example config must have [listen].port")
-        require(config_data.get("mcp", {}).get("port") == port, "example config must have [mcp].port")
+        require(config_data["port"] == port, "example config must have a global port")
+        require("mcp" in config_data, "example config must enable HTTP MCP")
         profile = config_data["harnesses"][harness]
         api_name = api_override or profile.get("default_api", config_data.get("default_api"))
         program = profile["program"]

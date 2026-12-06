@@ -63,6 +63,33 @@ p2mcp --config "${XDG_CONFIG_HOME:-$HOME/.config}/p2mcp/p2mcp.toml"
 
 顶层 `models` 登记唯一的模型 ID。`[apis.NAME]` 选择协议、默认模型和可选的模型列表。同一个模型 ID 可以在不同协议上使用。默认使用协议原生路径 `/v1/responses`、`/v1/chat/completions`、`/v1/messages`。旧版 `[[models]]` 配置及其自定义前缀仍可读取。迁移时可在 API 上加 `compatibility_prefixes` 让旧地址继续接受请求，包装命令会使用原生路径。
 
+顶层可以设置 `model_id`、`host` 和 `port`。每个字段单独继承，有局部值就使用局部值。
+
+| 字段 | 从高到低的优先级 |
+| --- | --- |
+| MCP 地址和端口 | `[mcp]` → 顶层 `host` / `port` |
+| API 地址和端口 | `[apis.NAME.listen]` 或 `[[models]]` → `[listen]` → 顶层 `host` / `port` |
+| `[[models]]` 的 ID | 条目 `id` → 顶层 `model_id` |
+| 包装命令默认模型 | `--model-id` → API 的 `default_model` 或旧格式的 `codex_model` / `claude_model` → 该 API 提供的顶层 `model_id` → API 的唯一模型 |
+
+`host` 全部省略时使用 `127.0.0.1`，每个监听器都需要能解析出 `port`。声明空的 `[mcp]` 就能用顶层地址和端口启用 HTTP MCP。地址继承只涉及 `host` 和 `port`，认证仍由对应监听器的 `token_env` 控制。使用 `[apis.NAME]` 时，省略顶层 `models` 会用 `model_id` 作为唯一注册模型。
+
+```toml
+response_timeout_secs = 300
+model_id = "GPT-6-Astra-Pro"
+host = "127.0.0.1"
+port = 7330
+
+[mcp]
+
+[[models]]
+protocol = "openai_responses"
+
+[[models]]
+id = "GPT-6-Astra-Pro-cc"
+protocol = "anthropic_messages"
+```
+
 两类客户端共用 `/v1/models` 时，Anthropic 请求通过 `anthropic-version` 选择 Anthropic 目录，其他请求使用 `catalog_api` 或 `default_api` 的目录协议。Responses API 可以用 `catalog_path` 配置额外的 Codex 目录。目录的编码助手指令及许可证见 [contrib/codex](contrib/codex/README.md)。
 
 Codex 目录默认在估算上下文达到 244800 tokens 时整理历史，沿用 Codex 0.174.0 通用回退模型的压缩策略。这个阈值是客户端的整理预算，不代表外部模型容量；用户已有的 `model_auto_compact_token_limit` 配置或 CLI 覆盖仍生效。OpenAI 简单回复把未知 `usage` 保留为 `null`，避免虚报零用量影响客户端估算。原生 JSON/SSE 回复保留调用方提供的计数。
@@ -171,19 +198,34 @@ bearer_token_env_var = "P2MCP_MCP_TOKEN"
 
 ## MCP 工具
 
-| 工具 | 入参 | 行为 |
+HTTP 和 stdio 提供同样的四个工具。MCP 的 `tools/list` 返回每个工具的说明和 JSON 输入结构。
+
+| 工具 | 参数 | 返回 |
 | --- | --- | --- |
-| `list_models` | 无 | 返回模型 ID、协议、积压数和活跃请求数 |
-| `list_sessions` | 可选 `model_id`、`conversation_id`、`workspace`、`active`、`buffered` | 按模型、会话、完整项目路径和状态筛选请求，返回目录、用户文本摘录和请求 ID |
-| `receive` | `request_id` 或 `session_hash`；可选 `cursor`、`include_tools` | 读取完整请求或经校验的增量，活跃期间可以重读 |
-| `respond` | `request_id` 或 `session_hash`，再加下列一种响应 | 把响应交给该活跃请求，返回短哈希 |
+| `list_models` | 无，传 `{}` 即可 | `models`，包含模型 ID、配置状态、协议、缓冲数和活跃请求数 |
+| `list_sessions` | 下表的五个筛选字段，均可省略 | `sessions`，包含请求 ID、协议、流式状态、接收时间及会话与工作区信息 |
+| `receive` | 请求定位参数，可加 `cursor` 和 `include_tools` | `requests` 中的完整或增量请求、`view`、`cursor` 和 `session_hash` |
+| `respond` | 请求定位参数，再选一种响应形式 | 将响应交给活跃请求，返回 `delivered: true` 和 `session_hash` |
 
-`respond` 接受以下四种响应形式，每次只提供一种。
+| 工具 | 参数 | 类型 | 用途 |
+| --- | --- | --- | --- |
+| `list_sessions` | `model_id` | 字符串 | 按模型 ID 筛选 |
+| `list_sessions` | `conversation_id` | 字符串 | 按 harness 会话 ID 筛选 |
+| `list_sessions` | `workspace` | 字符串 | 精确匹配工作目录或工作区根目录 |
+| `list_sessions` | `active` | 布尔值 | `true` 选仍在等回复的请求，`false` 选已结束但仍有缓冲的请求 |
+| `list_sessions` | `buffered` | 布尔值 | `true` 选未读缓冲，`false` 选已读取且仍活跃的请求 |
+| `receive`、`respond` | `request_id` | UUID 字符串 | `list_sessions` 返回的单次请求 ID |
+| `receive`、`respond` | `session_id` | UUID 字符串 | `request_id` 的兼容名称 |
+| `receive`、`respond` | `session_hash` | 字符串 | 此前返回的 11 字符请求短哈希 |
+| `receive`、`respond` | `model_id` | 字符串 | 可与 UUID 一起传入，用来核对请求所属的模型 |
+| `receive` | `cursor` | 字符串 | 可选，沿用前一次响应返回的 cursor 请求增量 |
+| `receive` | `include_tools` | 布尔值 | 可选，`true` 强制返回工具定义，`false` 省略，缺省跟随 cursor 去重 |
+| `respond` | `text` | 字符串 | 助手文本，由服务按请求的协议和流式模式编码 |
+| `respond` | `tool_calls` | 对象数组 | 一个或多个工具调用。每项包含非空字符串 `id`、`name` 和对象 `arguments`，同一次回复中的 ID 必须唯一 |
+| `respond` | `response_json` | 对象 | 非流式请求的原生完整 JSON 响应 |
+| `respond` | `response_sse` | 字符串 | 流式请求的原生完整 SSE 帧。包含协议的终止事件，每帧以空行结束 |
 
-- `text` 发送助手文本。zconv 根据协议和请求的 streaming 模式编码响应。
-- `tool_calls` 发送包含 `id`、`name`、`arguments` 的数组，由 p2mcp 编码为当前协议的工具调用。
-- `response_json` 发送原生完整 JSON 对象，用于非流式请求。
-- `response_sse` 发送原生完整 SSE 帧串，用于流式请求。包含协议的终止事件，每帧以空行结束。
+`receive` 和 `respond` 必须在 `request_id`、`session_id`、`session_hash` 中选一个。使用短哈希时省略 `model_id`。`respond` 必须在 `text`、`tool_calls`、`response_json`、`response_sse` 中选一个。
 
 例如，Claude Code 的 Bash 调用可以直接发送下面的参数。工具名和参数来自当前 harness 提供的定义；p2mcp 自动生成对应的 JSON 或 SSE，包括调用 ID 和结束事件。
 
@@ -209,7 +251,7 @@ bearer_token_env_var = "P2MCP_MCP_TOKEN"
 
 原生 Responses SSE 的完成事件需要包含字符串 `response.id`。格式错误的回复会返回 MCP 错误并保留活跃请求，调用方可修正后再次回复。等待超时会向 Codex 返回包含具体原因的 `response.failed` 事件。
 
-缓冲区在进程内维护。harness 断开或超时后，未取走的请求仍可由 `receive` 读到，并标记 `active: false`。超时由 `response_timeout_secs` 控制，默认 300 秒。每个模型最多积压 64 条请求，未完成请求与未读缓冲共享 16 MiB 原始正文预算，最多 32 个请求同时等待。单个请求体上限为 4 MiB。满额时新请求收到 HTTP 429；应完成活跃请求，或取走已结束请求的缓冲。读取活跃请求后仍保留其正文，方便重读，因此单纯读取不会提前释放这部分预算。
+缓冲区在进程内维护。harness 断开或超时后，未取走的请求仍可由 `receive` 读到，并标记 `active: false`。超时由 `response_timeout_secs` 控制，默认 300 秒。每个模型最多积压 64 条请求，未完成请求与未读缓冲共享 16 MiB 原始正文预算，最多 32 个请求同时等待。单个请求体上限为 4 MiB。新请求需要空间时，按入队顺序移除最早的已结束缓冲，直到有足够空间。活跃请求触及限制而无法腾出足够空间时，新请求收到 HTTP 429。读取活跃请求后仍保留其正文，方便重读，因此单纯读取不会提前释放这部分预算。
 
 ## 多项目和多会话
 

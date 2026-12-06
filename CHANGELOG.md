@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.11
+
+- Add global `model_id`, `host`, and `port` defaults with field-by-field listener and model overrides.
+- Document every MCP tool and its arguments in the README.
+- Keep accepting new requests when ended, unread requests fill the inbox. Reclaim the oldest inactive entries as needed and retain active requests.
+
 ## 0.1.10
 
 - Register the p2mcp model provider in Codex before launching a wrapped session so Codex can resume it later. Keep existing user settings and skip writes when the provider is already up to date.

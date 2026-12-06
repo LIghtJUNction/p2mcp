@@ -56,7 +56,7 @@ def main(binary, example):
             captured = json.loads(result.stdout)
             assert all(captured["env"][key] is None for key in adapter.get("unset_env", [])), name
             values = captured["env"]
-            model = api["default_model"]
+            model = api.get("default_model", profiles.get("model_id"))
             if name == "opencode":
                 settings = json.loads(values["OPENCODE_CONFIG_CONTENT"])
                 provider = settings["providers"]["p2mcp"]
@@ -105,6 +105,7 @@ def main(binary, example):
                 assert values["GOOSE_PROVIDER"] == "openai"
                 assert values["GOOSE_MODEL"] == model
             elif name == "codex":
+                assert captured["args"][captured["args"].index("-m") + 1] == model
                 assert any('base_url="http://127.0.0.1:7330/v1"' in arg for arg in captured["args"])
                 contents = codex_config.read_text()
                 settings = tomllib.loads(contents)

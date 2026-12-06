@@ -31,13 +31,16 @@ pub(crate) struct Config {
 struct ConfigFile {
     #[serde(default = "default_timeout")]
     response_timeout_secs: u64,
-    mcp: Option<Listener>,
-    listen: Option<Listener>,
+    host: Option<String>,
+    port: Option<u16>,
+    model_id: Option<String>,
+    mcp: Option<ListenerConfig>,
+    listen: Option<ListenerConfig>,
     default_api: Option<String>,
     catalog_api: Option<String>,
     codex_model: Option<String>,
     claude_model: Option<String>,
-    models: Models,
+    models: Option<Models>,
     #[serde(default)]
     apis: BTreeMap<String, ApiConfig>,
     #[serde(default)]
@@ -48,7 +51,20 @@ struct ConfigFile {
 #[serde(untagged)]
 enum Models {
     Registry(Vec<String>),
-    Legacy(Vec<Model>),
+    Legacy(Vec<LegacyModel>),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyModel {
+    id: Option<String>,
+    host: Option<String>,
+    port: Option<u16>,
+    token_env: Option<String>,
+    #[serde(default)]
+    base_path: String,
+    protocol: Protocol,
+    catalog_path: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -57,7 +73,7 @@ struct ApiConfig {
     protocol: Protocol,
     default_model: Option<String>,
     models: Option<Vec<String>>,
-    listen: Option<Listener>,
+    listen: Option<ListenerConfig>,
     catalog_path: Option<String>,
     #[serde(default)]
     compatibility_prefixes: Vec<String>,
@@ -91,27 +107,29 @@ pub(crate) struct Adapter {
     pub cwd: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ListenerConfig {
+    host: Option<String>,
+    port: Option<u16>,
+    token_env: Option<String>,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct Listener {
-    #[serde(default = "localhost")]
     pub host: String,
     pub port: u16,
     pub token_env: Option<String>,
 }
 
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone)]
 pub(crate) struct Model {
     pub id: String,
-    #[serde(default = "localhost")]
     pub host: String,
     pub port: u16,
     pub token_env: Option<String>,
-    #[serde(default)]
     pub base_path: String,
     pub protocol: Protocol,
-    #[serde(default)]
     pub catalog_path: Option<String>,
 }
 
@@ -216,17 +234,57 @@ impl ConfigFile {
         let mut harnesses = self.harnesses;
         let mut apis = BTreeMap::new();
         let mut compatibility_routes = Vec::new();
-        match self.models {
+        let address = ListenerConfig {
+            host: self.host,
+            port: self.port,
+            token_env: None,
+        };
+        let mcp = self
+            .mcp
+            .map(|listener| listener.with_address_defaults(&address).resolve())
+            .transpose()
+            .context("configuring MCP listener")?;
+        let listen = self
+            .listen
+            .unwrap_or_default()
+            .with_address_defaults(&address);
+        let model_id = self.model_id.as_deref();
+        let models = self
+            .models
+            .or_else(|| model_id.map(|id| Models::Registry(vec![id.to_owned()])))
+            .context("configure models or a global model_id")?;
+        match models {
             Models::Legacy(models) => {
                 ensure!(
                     self.apis.is_empty(),
                     "use model IDs under models when defining apis"
                 );
                 let mut names = BTreeSet::new();
-                for mut model in models {
+                for model in models {
+                    let id = model
+                        .id
+                        .or_else(|| model_id.map(str::to_owned))
+                        .context("configure id for each [[models]] entry or a global model_id")?;
+                    let endpoint = ListenerConfig {
+                        host: model.host,
+                        port: model.port,
+                        token_env: model.token_env,
+                    }
+                    .with_address_defaults(&listen)
+                    .resolve()
+                    .with_context(|| format!("configuring listener for model {id}"))?;
+                    let mut model = Model {
+                        id,
+                        host: endpoint.host,
+                        port: endpoint.port,
+                        token_env: endpoint.token_env,
+                        base_path: model.base_path,
+                        protocol: model.protocol,
+                        catalog_path: model.catalog_path,
+                    };
                     ensure!(
-                        names.insert(model.id.clone()),
-                        "duplicate model ID {}",
+                        names.insert((model.protocol, model.id.clone())),
+                        "duplicate model ID {} for the same protocol",
                         model.id
                     );
                     let (name, default_model) = match model.protocol {
@@ -267,8 +325,9 @@ impl ConfigFile {
                 for (name, api) in self.apis {
                     let listen = api
                         .listen
-                        .as_ref()
-                        .or(self.listen.as_ref())
+                        .map(|local| local.with_address_defaults(&listen))
+                        .unwrap_or_else(|| listen.clone())
+                        .resolve()
                         .with_context(|| format!("configure a listener for API {name}"))?;
                     let mut selected = BTreeSet::new();
                     let mut models = Vec::new();
@@ -308,6 +367,14 @@ impl ConfigFile {
                 }
             }
         }
+        for api in apis.values_mut() {
+            if api.default_model.is_none()
+                && let Some(id) = model_id
+                && api.models.iter().any(|model| model.id == id)
+            {
+                api.default_model = Some(id.to_owned());
+            }
+        }
         if let Some(name) = &self.default_api {
             ensure!(apis.contains_key(name), "unknown default API {name}");
         }
@@ -333,12 +400,30 @@ impl ConfigFile {
             .collect();
         Ok(Config {
             response_timeout_secs: self.response_timeout_secs,
-            mcp: self.mcp,
+            mcp,
             default_api: self.default_api,
             catalog_api,
             apis,
             harnesses,
             models,
+        })
+    }
+}
+
+impl ListenerConfig {
+    fn with_address_defaults(mut self, defaults: &Self) -> Self {
+        self.host = self.host.or_else(|| defaults.host.clone());
+        self.port = self.port.or(defaults.port);
+        self
+    }
+
+    fn resolve(self) -> Result<Listener> {
+        Ok(Listener {
+            host: self.host.unwrap_or_else(localhost),
+            port: self
+                .port
+                .context("missing port; configure a local or global port")?,
+            token_env: self.token_env,
         })
     }
 }
@@ -396,4 +481,118 @@ fn localhost() -> String {
 
 const fn default_timeout() -> u64 {
     300
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(source: &str) -> Result<Config> {
+        Config::parse(source, Path::new("fixture.toml"))
+    }
+
+    #[test]
+    fn legacy_models_inherit_each_field_and_can_share_an_id_across_protocols() {
+        let config = parse(
+            r#"
+model_id = "shared"
+host = "127.0.0.2"
+port = 7330
+codex_model = "codex-local"
+
+[mcp]
+port = 7331
+
+[[models]]
+protocol = "openai_responses"
+
+[[models]]
+id = "codex-local"
+host = "127.0.0.3"
+protocol = "openai_responses"
+
+[[models]]
+protocol = "anthropic_messages"
+"#,
+        )
+        .unwrap();
+        config.validate(false).unwrap();
+        let mcp = config.mcp.unwrap();
+        assert_eq!((mcp.host.as_str(), mcp.port), ("127.0.0.2", 7331));
+        let responses = &config.apis["responses"];
+        assert_eq!(responses.default_model.as_deref(), Some("codex-local"));
+        let [shared, local] = responses.models.as_slice() else {
+            panic!("expected two Responses models");
+        };
+        assert_eq!(
+            (shared.id.as_str(), shared.host.as_str(), shared.port),
+            ("shared", "127.0.0.2", 7330)
+        );
+        assert_eq!(
+            (local.id.as_str(), local.host.as_str(), local.port),
+            ("codex-local", "127.0.0.3", 7330)
+        );
+        assert_eq!(
+            config.apis["messages"].default_model.as_deref(),
+            Some("shared")
+        );
+    }
+
+    #[test]
+    fn api_listener_and_defaults_use_the_most_specific_values() {
+        let config = parse(
+            r#"
+model_id = "shared"
+models = ["shared", "local"]
+host = "127.0.0.2"
+port = 7330
+
+[listen]
+port = 7331
+
+[mcp]
+
+[apis.responses]
+protocol = "openai_responses"
+default_model = "local"
+
+[apis.responses.listen]
+host = "127.0.0.3"
+
+[apis.chat]
+protocol = "openai_chat"
+"#,
+        )
+        .unwrap();
+        config.validate(false).unwrap();
+        assert_eq!(config.mcp.unwrap().port, 7330);
+        let responses = &config.apis["responses"];
+        assert_eq!(responses.default_model.as_deref(), Some("local"));
+        assert_eq!(responses.models[0].host, "127.0.0.3");
+        assert_eq!(responses.models[0].port, 7331);
+        let chat = &config.apis["chat"];
+        assert_eq!(chat.default_model.as_deref(), Some("shared"));
+        assert_eq!(chat.models[0].host, "127.0.0.2");
+        assert_eq!(chat.models[0].port, 7331);
+    }
+
+    #[test]
+    fn global_model_can_supply_the_entire_registry() {
+        let config = parse(
+            r#"
+model_id = "shared"
+port = 7330
+
+[mcp]
+
+[apis.responses]
+protocol = "openai_responses"
+"#,
+        )
+        .unwrap();
+        config.validate(false).unwrap();
+        let model = &config.apis["responses"].models[0];
+        assert_eq!(model.id, "shared");
+        assert_eq!(model.host, "127.0.0.1");
+    }
 }

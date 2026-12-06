@@ -54,7 +54,8 @@ def snapshot(path):
 
 def verify(binary, example):
     source = example.read_text(encoding="utf-8")
-    port = tomllib.loads(source)["mcp"]["port"]
+    settings = tomllib.loads(source)
+    port = settings["mcp"].get("port", settings.get("port"))
     expected_url = f"http://127.0.0.1:{port}/mcp"
     env = dict(os.environ)
     env.pop(TOKEN_ENV, None)
@@ -70,7 +71,8 @@ def verify(binary, example):
         root = Path(directory)
         p2mcp_config = root / "p2mcp.toml"
         p2mcp_config.write_text(source.replace("127.0.0.1", "0.0.0.0"), encoding="utf-8")
-        assert tomllib.loads(p2mcp_config.read_text(encoding="utf-8"))["mcp"]["host"] == "0.0.0.0"
+        settings = tomllib.loads(p2mcp_config.read_text(encoding="utf-8"))
+        assert settings["mcp"].get("host", settings.get("host")) == "0.0.0.0"
 
         def command(destination, config=p2mcp_config):
             return [binary, "-c", str(config), "install", "ssmcp",

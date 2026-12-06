@@ -155,9 +155,9 @@ impl Bridge {
         let mut state = self.state();
         let State {
             inboxes,
+            hashes,
             requests,
             next_hash,
-            ..
         } = &mut *state;
         let Some(inbox) = inboxes
             .get_mut(model_id)
@@ -165,11 +165,13 @@ impl Bridge {
         else {
             return Err(EnqueueError::Unavailable);
         };
-        if inbox.pending.len() >= MAX_ACTIVE_REQUESTS
-            || inbox.buffered.len() >= MAX_QUEUE_REQUESTS
-            || inbox.request_bytes + bytes > MAX_QUEUE_BYTES
-        {
+        if inbox.pending.len() >= MAX_ACTIVE_REQUESTS {
             return Err(EnqueueError::Full);
+        }
+        for entry in inbox.make_room(bytes)? {
+            let session = entry.request.session;
+            hashes.remove(&session.session_hash);
+            requests.remove(&session.request_id);
         }
         let session_hash = URL_SAFE_NO_PAD.encode(next_hash.to_be_bytes());
         // The odd increment visits each 64-bit value once, including after wraparound.
@@ -415,6 +417,39 @@ impl State {
 }
 
 impl Inbox {
+    fn make_room(
+        &mut self,
+        bytes: usize,
+    ) -> Result<impl Iterator<Item = Buffered> + '_, EnqueueError> {
+        let mut total = self.request_bytes + bytes;
+        let mut count = self.buffered.len() + 1;
+        let mut evictions = Vec::new();
+        if total > MAX_QUEUE_BYTES || count > MAX_QUEUE_REQUESTS {
+            for (index, entry) in self.buffered.iter().enumerate() {
+                if self.pending.contains_key(&entry.request.session.session_id) {
+                    continue;
+                }
+                evictions.push(index);
+                total -= entry.bytes;
+                count -= 1;
+                if total <= MAX_QUEUE_BYTES && count <= MAX_QUEUE_REQUESTS {
+                    break;
+                }
+            }
+        }
+        if total > MAX_QUEUE_BYTES || count > MAX_QUEUE_REQUESTS {
+            return Err(EnqueueError::Full);
+        }
+        Ok(evictions.into_iter().rev().map(|index| {
+            let entry = self
+                .buffered
+                .remove(index)
+                .expect("buffered eviction index");
+            self.request_bytes -= entry.bytes;
+            entry
+        }))
+    }
+
     fn is_empty_and_retired(&self) -> bool {
         !self.configured && self.pending.is_empty() && self.buffered.is_empty()
     }
@@ -489,14 +524,45 @@ mod tests {
     }
 
     #[test]
-    fn unread_disconnected_requests_keep_budget_until_received() {
+    fn pressure_evicts_only_as_many_inactive_requests_as_needed() {
         let bridge = fixture();
-        let waiting = enqueue(&bridge, MAX_QUEUE_BYTES).unwrap();
-        let session_id = waiting.session.session_id;
-        drop(waiting);
-        assert!(matches!(enqueue(&bridge, 1), Err(EnqueueError::Full)));
-        let request = bridge.receive("fixture", session_id).unwrap();
+        let old = enqueue(&bridge, MAX_QUEUE_BYTES / 4).unwrap();
+        let hash = bridge.bind_hash(&old.session);
+        let old_id = old.session.request_id;
+        drop(old);
+        let recent = enqueue(&bridge, MAX_QUEUE_BYTES / 4).unwrap();
+        let recent_id = recent.session.request_id;
+        drop(recent);
+        let active = enqueue(&bridge, MAX_QUEUE_BYTES / 2).unwrap();
+
+        assert!(matches!(
+            enqueue(&bridge, MAX_QUEUE_BYTES),
+            Err(EnqueueError::Full)
+        ));
+        assert!(bridge.resolve_hash(&hash).is_ok());
+        let replacement = enqueue(&bridge, 1).unwrap();
+        assert!(bridge.request_model(old_id).is_err());
+        assert!(bridge.resolve_hash(&hash).is_err());
+        assert!(bridge.session("fixture", active.session.session_id).is_ok());
+        assert!(
+            bridge
+                .session("fixture", replacement.session.session_id)
+                .is_ok()
+        );
+        let request = bridge.receive("fixture", recent_id).unwrap();
         assert!(!request.active);
-        assert!(enqueue(&bridge, MAX_QUEUE_BYTES).is_ok());
+    }
+
+    #[test]
+    fn full_buffer_evicts_oldest_inactive_request() {
+        let bridge = fixture();
+        let active = enqueue(&bridge, 1).unwrap();
+        let inactive: Vec<_> = (1..MAX_QUEUE_REQUESTS)
+            .map(|_| enqueue(&bridge, 1).unwrap().session.request_id)
+            .collect();
+        let _replacement = enqueue(&bridge, 1).unwrap();
+        assert!(bridge.request_model(inactive[0]).is_err());
+        assert!(bridge.request_model(inactive[1]).is_ok());
+        assert!(bridge.session("fixture", active.session.session_id).is_ok());
     }
 }

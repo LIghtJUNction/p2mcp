@@ -362,32 +362,29 @@ async fn generate(
         );
     };
     let context = RequestContext::from_request(&headers, &request);
-    let mut waiting = match api.bridge.enqueue(
-        model_id,
-        protocol,
-        stream,
-        context,
-        request,
-        body.len(),
-    ) {
-        Ok(waiting) => waiting,
-        Err(EnqueueError::Full) => {
-            return api_error(
-                protocol,
-                StatusCode::TOO_MANY_REQUESTS,
-                "rate_limit_error",
-                "p2mcp inbox is full; finish active requests or drain inactive buffered requests and retry",
-            );
-        }
-        Err(EnqueueError::Unavailable) => {
-            return api_error(
-                protocol,
-                StatusCode::NOT_FOUND,
-                "not_found_error",
-                "model is unavailable after configuration reload",
-            );
-        }
-    };
+    let mut waiting =
+        match api
+            .bridge
+            .enqueue(model_id, protocol, stream, context, request, body.len())
+        {
+            Ok(waiting) => waiting,
+            Err(EnqueueError::Full) => {
+                return api_error(
+                    protocol,
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "rate_limit_error",
+                    "p2mcp inbox is full; wait for active requests to finish and retry",
+                );
+            }
+            Err(EnqueueError::Unavailable) => {
+                return api_error(
+                    protocol,
+                    StatusCode::NOT_FOUND,
+                    "not_found_error",
+                    "model is unavailable after configuration reload",
+                );
+            }
+        };
     if stream {
         return streaming_response(waiting, api.timeout, protocol);
     }

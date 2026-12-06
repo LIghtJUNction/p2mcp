@@ -1,20 +1,16 @@
 response_timeout_secs = 300
 default_api = "responses"
+model_id = "GPT-6.2-Astra-Pro"
 models = ["GPT-6.2-Astra-Pro", "p2mcp-cc", "p2mcp-gemini"]
-
-[listen]
 host = "127.0.0.1"
 port = 7330
 
 [mcp]
-host = "127.0.0.1"
-port = 7330
 # token_env = "P2MCP_MCP_TOKEN"
 
 [apis.responses]
 protocol = "openai_responses"
 models = ["GPT-6.2-Astra-Pro"]
-default_model = "GPT-6.2-Astra-Pro"
 catalog_path = "/v1/codex/models"
 
 [apis.messages]
@@ -74,7 +70,6 @@ CLAUDE_CODE_SUBAGENT_MODEL = "{model_id}"
 [apis.chat]
 protocol = "openai_chat"
 models = ["GPT-6.2-Astra-Pro"]
-default_model = "GPT-6.2-Astra-Pro"
 
 [apis.gemini]
 protocol = "gemini_generate_content"
