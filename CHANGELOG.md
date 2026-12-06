@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.14
+
+- Use generic SSMCP accounts and paths in documentation and tests.
+
 ## 0.1.13
 
 - Remove the bundled Gemini CLI launcher. The native Google GenerateContent API remains available.

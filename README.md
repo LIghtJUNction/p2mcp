@@ -162,14 +162,16 @@ p2mcp wrap codex import <旧会话-ID>
 
 ```bash
 p2mcp -c ~/.config/p2mcp/p2mcp.toml install ssmcp \
-  --host lightjunction@ssmcp.lmm.best
+  --host user@ssmcp.example.com
 ```
+
+将示例中的 `user` 和 `ssmcp.example.com` 替换为自己的 SSMCP 用户名和主机。
 
 SSMCP 配置默认使用 `$XDG_CONFIG_HOME/ssmcp/config.toml`，未设置绝对路径的 `XDG_CONFIG_HOME` 时使用 `~/.config/ssmcp/config.toml`。`--ssmcp-config` 可以指定其他文件。
 
 ```bash
 p2mcp -c /path/to/p2mcp.toml install ssmcp \
-  --host lightjunction@ssmcp.lmm.best \
+  --host user@ssmcp.example.com \
   --ssmcp-config /path/to/ssmcp/config.toml
 ```
 
@@ -179,7 +181,7 @@ p2mcp -c /path/to/p2mcp.toml install ssmcp \
 [resources."/local/p2mcp"]
 url = "http://127.0.0.1:7330/mcp"
 
-[hosts."lightjunction@ssmcp.lmm.best".mounts]
+[hosts."user@ssmcp.example.com".mounts]
 "/p2mcp" = "resource:/local/p2mcp"
 ```
 
@@ -192,11 +194,11 @@ url = "http://127.0.0.1:7330/mcp"
 url = "http://127.0.0.1:7330/mcp"
 bearer_token_env_var = "P2MCP_MCP_TOKEN"
 
-[hosts."lightjunction@ssmcp.lmm.best".mounts]
+[hosts."user@ssmcp.example.com".mounts]
 "/p2mcp" = "resource:/local/p2mcp"
 ```
 
-运行 p2mcp 服务，并用 `ssmcp lightjunction@ssmcp.lmm.best` 发布后，外部 MCP 客户端可连接 `https://ssmcp.lmm.best/mcp/p2mcp`。通过 SSMCP 的根目录接入时，先执行 `exec /p2mcp`，再调用 `list_models` 或 `list_sessions`。SSMCP 会按其配置热重载机制读取修改后的挂载。
+运行 p2mcp 服务，并用 `ssmcp user@ssmcp.example.com` 发布后，外部 MCP 客户端可连接 `https://ssmcp.example.com/mcp/p2mcp`。通过 SSMCP 的根目录接入时，先执行 `exec /p2mcp`，再调用 `list_models` 或 `list_sessions`。SSMCP 会按其配置热重载机制读取修改后的挂载。
 
 ## MCP 工具
 
@@ -273,7 +275,7 @@ HTTP 和 stdio 提供同样的四个工具。MCP 的 `tools/list` 返回每个�
 `workspace` 按完整路径精确匹配 `cwd` 或任意一个 `workspace_roots` 条目。下面的调用只列出 p2mcp 项目仍在等待回复的请求。
 
 ```json
-{"workspace":"/home/lightjunction/Documents/GITHUB/p2mcp","active":true}
+{"workspace":"/work/p2mcp","active":true}
 ```
 
 筛选条件可以组合使用。`model_id`、`conversation_id`、`workspace`、`active` 和 `buffered` 都必须同时匹配；没有匹配项时返回空列表。使用完整路径可区分不同位置的同名目录，例如 `/work/customer-a/app` 与 `/work/customer-b/app`。

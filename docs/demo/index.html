@@ -94,13 +94,13 @@ SSMCP_P2MCP_CODEX_DEMO_OK
         </div>
       </section>
       <section id="evidence" class="evidence" aria-labelledby="evidence-title">
-        <div class="section-heading"><div><div class="eyebrow">02 / Evidence, not animation</div><h2 id="evidence-title">有命令，有输出，有回传。</h2></div><p>这段记录来自本次 Codex 的 <span class="mono">exec_command</span> 回传。保留命令批次中的相关摘录，不包含认证信息和会话标识。</p></div>
+        <div class="section-heading"><div><div class="eyebrow">02 / Evidence, not animation</div><h2 id="evidence-title">有命令，有输出，有回传。</h2></div><p>这段记录来自本次 Codex 的 <span class="mono">exec_command</span> 回传。摘录中的主目录以 <span class="mono">$HOME</span> 显示。</p></div>
         <div class="evidence-layout">
           <div class="evidence-panel"><div class="panel-title"><span>LOCAL CODEX / 真实执行摘录</span><span class="good">batch exit 0</span></div><pre><span class="muted">$ printf 'SSMCP_P2MCP_CODEX_DEMO_OK\n'</span>
 SSMCP_P2MCP_CODEX_DEMO_OK
 
 <span class="muted">$ pwd</span>
-/home/lightjunction/Documents/GITHUB/p2mcp
+$HOME/Documents/GITHUB/p2mcp
 
 <span class="muted">$ date -Iseconds</span>
 2026-12-06T04:24:49+08:00

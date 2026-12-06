@@ -438,7 +438,7 @@ fn save(path: &Path, original: Option<&[u8]>, contents: &[u8]) -> Result<bool> {
 mod tests {
     use super::*;
 
-    const HOST: &str = "lightjunction@ssmcp.lmm.best";
+    const HOST: &str = "user@ssmcp.example.com";
     const URL: &str = "http://127.0.0.1:7330/mcp";
 
     fn install(source: &str) -> Result<Option<String>> {
@@ -495,7 +495,7 @@ mod tests {
 
     #[test]
     fn adds_host_mount_and_preserves_existing_configuration() {
-        let source = "# user configuration\n[background]\ntarget = 'dev' # keep alias\n\n[mounts]\n'/bash' = '!bash' # keep shell\n'/$$skills' = '~/.agents/skills'\n\n[hosts.\"lightjunction@ssmcp.lmm.best\"]\nalias = 'dev'\n\n[hosts.\"other@example.com\".mounts]\n'/p2mcp' = 'resource:/other'\n";
+        let source = "# user configuration\n[background]\ntarget = 'dev' # keep alias\n\n[mounts]\n'/bash' = '!bash' # keep shell\n'/$$skills' = '~/.agents/skills'\n\n[hosts.\"user@ssmcp.example.com\"]\nalias = 'dev'\n\n[hosts.\"other@example.com\".mounts]\n'/p2mcp' = 'resource:/other'\n";
         let output = install(source).unwrap().unwrap();
         let config = parse(&output);
         assert_eq!(config["resources"][RESOURCE]["url"].as_str(), Some(URL));
@@ -516,13 +516,13 @@ mod tests {
 
     #[test]
     fn existing_install_is_byte_preserving() {
-        let source = "# keep every byte\n[resources.\"/local/p2mcp\"]\nurl='http://127.0.0.1:7330/mcp' # custom style\n\n[hosts.\"lightjunction@ssmcp.lmm.best\".mounts]\n'/p2mcp'='resource:/local/p2mcp'\n";
+        let source = "# keep every byte\n[resources.\"/local/p2mcp\"]\nurl='http://127.0.0.1:7330/mcp' # custom style\n\n[hosts.\"user@ssmcp.example.com\".mounts]\n'/p2mcp'='resource:/local/p2mcp'\n";
         assert!(install(source).unwrap().is_none());
     }
 
     #[test]
     fn preserves_inline_tables_and_resource_headers() {
-        let source = "resources = { '/local/p2mcp' = { url = 'http://127.0.0.1:7330/mcp', headers = { 'X-Client' = 'mine' } } }\nhosts = { 'lightjunction@ssmcp.lmm.best' = { mounts = { '/bash' = '!bash' } } }\n";
+        let source = "resources = { '/local/p2mcp' = { url = 'http://127.0.0.1:7330/mcp', headers = { 'X-Client' = 'mine' } } }\nhosts = { 'user@ssmcp.example.com' = { mounts = { '/bash' = '!bash' } } }\n";
         let output = install(source).unwrap().unwrap();
         let config = parse(&output);
         assert_eq!(
@@ -553,7 +553,7 @@ mod tests {
             "[resources.\"/local/p2mcp\"]\ncommand = 'other-server'\n",
             "[resources.\"/local/p2mcp\"]\ntype = 'directory'\npath = '/tmp'\n",
             "[mounts]\n'/p2mcp' = '!other'\n",
-            "[hosts.\"lightjunction@ssmcp.lmm.best\".mounts]\n'/p2mcp/' = 'resource:/other'\n",
+            "[hosts.\"user@ssmcp.example.com\".mounts]\n'/p2mcp/' = 'resource:/other'\n",
             "[mounts]\n'/' = 'dir:/tmp'\n",
         ] {
             assert!(install(source).is_err(), "{source}");
@@ -562,7 +562,7 @@ mod tests {
 
     #[test]
     fn reuses_matching_shared_or_trailing_slash_mounts() {
-        for section in ["mounts", "hosts.\"lightjunction@ssmcp.lmm.best\".mounts"] {
+        for section in ["mounts", "hosts.\"user@ssmcp.example.com\".mounts"] {
             let source = format!("[{section}]\n'/p2mcp/' = '{TARGET}'\n");
             let output = install(&source).unwrap().unwrap();
             assert_eq!(output.matches("resource:/local/p2mcp").count(), 1);

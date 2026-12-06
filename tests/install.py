@@ -11,7 +11,7 @@ import tempfile
 import tomllib
 
 
-HOST = "lightjunction@ssmcp.lmm.best"
+HOST = "user@ssmcp.example.com"
 RESOURCE = "/local/p2mcp"
 TARGET = "resource:/local/p2mcp"
 TOKEN_ENV = "P2MCP_INSTALL_TEST_TOKEN"
