@@ -263,7 +263,7 @@ pub(crate) fn origin_for(host: &str, port: u16) -> Result<String> {
     Ok(format!("http://{authority}"))
 }
 
-fn endpoint(model: &Model) -> Result<String> {
+pub(crate) fn endpoint(model: &Model) -> Result<String> {
     Ok(format!("{}{}", origin(model)?, model.base_path))
 }
 

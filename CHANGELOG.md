@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.15
+
+- Add the Magpie plugin to import local p2mcp virtual models and open their TOML configuration.
+- Add `p2mcp config models` to list configured routes for integrations.
+
 ## 0.1.14
 
 - Use generic SSMCP accounts and paths in documentation and tests.

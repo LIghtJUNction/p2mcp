@@ -54,6 +54,19 @@ p2mcp
 
 从源码运行用 `cargo run --locked -- -c p2mcp.example.toml`，需要 Rust 1.99.1 或更新版本。分发或安装二进制时，一并提供 `contrib/codex/LICENSE` 和 `contrib/codex/NOTICE`；安装器和 AUR 包均包含这些文件。
 
+## Magpie 插件
+
+从 GitHub 安装 [p2mcp 插件](contrib/magpie)：
+
+```bash
+magpie plugin add github:LIghtJUNction/p2mcp#v0.1.15
+```
+
+1. 在 Magpie 的 **Providers → p2mcp** 选择「导入本机虚拟模型」。模型会出现在 Magpie 的模型选择器里。修改模型配置后，在提供商页面点击「获取模型」即可重新读取。
+2. 在 **Usage → p2mcp** 卡片点击「打开配置文件」，用系统默认应用打开 TOML。此按钮需要支持插件卡片操作的 Magpie（如 v0.1.5840）。Linux 需要 `xdg-open`，macOS 使用 `open`。
+
+Magpie 需要能运行 p2mcp 0.1.15 或更新版本。默认使用同一份用户配置。服务用了自定义配置时，在启动 Magpie 前设置 `P2MCP_CONFIG=/path/to/p2mcp.toml`。源码构建的二进制可以通过 `P2MCP_BIN` 指定。导入直接读取配置，发起请求时需要运行 p2mcp 并连接处理请求的 MCP 客户端。若模型监听器配置了 `token_env`，也要把相应变量传给 Magpie 进程。
+
 ## TOML 配置
 
 [配置示例](p2mcp.example.toml) 默认共用本地端口 `7330`，按路径区分入口。

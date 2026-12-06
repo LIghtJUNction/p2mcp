@@ -1,0 +1,21 @@
+{
+  "name": "magpie-p2mcp",
+  "version": "0.1.0",
+  "description": "Import local p2mcp virtual models into Magpie and open the p2mcp configuration",
+  "type": "module",
+  "main": "./contrib/magpie/index.mjs",
+  "files": ["contrib/magpie/index.mjs"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LIghtJUNction/p2mcp.git"
+  },
+  "keywords": ["magpie-plugin", "p2mcp"],
+  "magpie": {
+    "name": "p2mcp",
+    "summary": {
+      "en": "Import local p2mcp virtual models and open their configuration.",
+      "zh": "导入本机 p2mcp 的虚拟模型并打开配置文件。"
+    }
+  },
+  "license": "MIT"
+}

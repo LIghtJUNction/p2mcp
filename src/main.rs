@@ -62,6 +62,8 @@ enum Command {
 
 #[derive(Subcommand)]
 enum ConfigAction {
+    /// Print the configured virtual model routes as JSON.
+    Models,
     /// Replace the config with this version's bundled example.
     Reset,
 }
@@ -82,6 +84,29 @@ enum InstallTarget {
 fn main() -> Result<()> {
     let args = Args::parse();
     match args.command {
+        Some(Command::Config {
+            action: ConfigAction::Models,
+        }) => {
+            ensure!(!args.stdio, "--stdio applies to the p2mcp server");
+            let path = args.config.map_or_else(Config::user_path, Ok)?;
+            let config = Config::load(&path)?;
+            config.validate(true)?;
+            let models = config
+                .apis
+                .values()
+                .flat_map(|api| &api.models)
+                .map(|model| {
+                    Ok(serde_json::json!({
+                        "id": model.id,
+                        "protocol": model.protocol,
+                        "base_url": wrap::endpoint(model)?,
+                        "token_env": model.token_env,
+                    }))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            println!("{}", serde_json::to_string(&models)?);
+            Ok(())
+        }
         Some(Command::Config {
             action: ConfigAction::Reset,
         }) => {
