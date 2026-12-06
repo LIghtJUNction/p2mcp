@@ -59,7 +59,7 @@ p2mcp --config "${XDG_CONFIG_HOME:-$HOME/.config}/p2mcp/p2mcp.toml"
 | 7330 | MCP Streamable HTTP | `http://127.0.0.1:7330/mcp` |
 | 7330 | Codex | `http://127.0.0.1:7330/v1` |
 | 7330 | Claude Code | `http://127.0.0.1:7330` |
-| 7330 | Gemini CLI | `http://127.0.0.1:7330/v1beta` |
+| 7330 | Gemini 原生 API | `http://127.0.0.1:7330/v1beta` |
 
 顶层 `models` 登记唯一的模型 ID。`[apis.NAME]` 选择协议、默认模型和可选的模型列表。同一个模型 ID 可以在不同协议上使用。默认使用协议原生路径 `/v1/responses`、`/v1/chat/completions`、`/v1/messages`。旧版 `[[models]]` 配置及其自定义前缀仍可读取。迁移时可在 API 上加 `compatibility_prefixes` 让旧地址继续接受请求，包装命令会使用原生路径。
 
@@ -126,7 +126,6 @@ MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp�
 | Claude Code | Anthropic Messages | `p2mcp wrap claude` |
 | OpenCode 2.x | OpenAI Chat | `p2mcp wrap opencode` |
 | pi | OpenAI Chat | `p2mcp wrap pi` |
-| Gemini CLI | Google GenerateContent | `p2mcp wrap gemini` |
 | Aider | OpenAI Chat | `p2mcp wrap aider` |
 | Qwen Code | OpenAI Chat | `p2mcp wrap qwen` |
 | Goose | OpenAI Chat | `p2mcp wrap goose session` |
@@ -134,9 +133,9 @@ MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp�
 
 OpenCode 使用独立 server，让本次 provider 配置直接生效。pi 通过附带的 provider 扩展接入，并传递真实会话 ID 和工作目录；扩展源码放在 p2mcp 缓存中，不写入 pi 的模型或认证配置。Continue 使用附带的配置模板，模型、地址和令牌从当前进程的环境变量读取；模板缓存不含真实令牌，原有 `~/.continue/config.yaml` 保留。各 harness 的程序需已安装并可从 PATH 找到，Continue 的可执行文件名为 `cn`。
 
-Gemini 使用原生 `/v1beta/models/{model}:generateContent` 和 `:streamGenerateContent?alt=sse`。模型名称从 URL 读取，原始请求正文完整交给 MCP。模型目录、文本、工具调用、工具结果和流式回复均使用 Google 格式。`:countTokens` 返回明确的未实现错误，Gemini CLI 可回退到自身估算；p2mcp 不提供外部模型的精确 tokenizer。
+Google GenerateContent 使用原生 `/v1beta/models/{model}:generateContent` 和 `:streamGenerateContent?alt=sse`。模型名称从 URL 读取，原始请求正文完整交给 MCP。模型目录、文本、工具调用、工具结果和流式回复均使用 Google 格式。SSE 保活使用空 `candidates` 数据帧，`:countTokens` 返回未实现错误。
 
-Gemini 的 SSE 保活使用空 `candidates` 数据帧，兼容 Gemini CLI 0.71.1 的流解析器。该版本在收到流式超时错误后仍可能按自身策略重试，最终显示流异常；具体超时原因保留在协议响应中。
+Google 的终端客户端迁移到 Antigravity CLI（`agy`）。[迁移指南](https://antigravity.google/docs/cli/gcli-migration/)
 
 包装命令按 `--api`、harness 的 `default_api`、全局 `default_api` 的顺序选择 API。模型默认取 API 的 `default_model`，也可以用 `--model-id` 指定。如果保存的默认模型已改名且该 API 只有一个模型，包装命令会提示并使用那个模型。
 
@@ -297,16 +296,16 @@ python tests/install.py "$P2MCP_TEST_BIN"
 
 `tests/smoke.py` 覆盖 OpenAI Responses、OpenAI Chat、Anthropic Messages、HTTP 和 stdio、会话与项目筛选、跨项目 cursor 隔离、增量与完整重读、并行工具调用、大参数及转义文本、错误回复修正、超时和配置热重载。它会打印重复上下文样例的 UTF-8 正文字节数和增量响应字节数；该数值用于比较传输体积。
 
-`tests/gemini.py` 检查 Google 原生模型目录、认证、文本和并行工具、JSON/SSE 回复修正、保活帧及超时。`tests/profiles.py` 检查九个启动配置的参数、环境变量、JSON 转义、`--` 后的字面参数和 pi 扩展缓存；它不要求安装对应 CLI。`tests/install.py` 使用真实命令检查首次安装、重复执行后的内容和修改时间、冲突与无效配置。`cargo test --locked` 进一步检查请求重读、正文预算、项目元数据提取和安装文件的权限、符号链接等边界。
+`tests/gemini.py` 检查 Google 原生模型目录、认证、文本和并行工具、JSON/SSE 回复修正、保活帧及超时。`tests/profiles.py` 检查八个启动配置的参数、环境变量、JSON 转义、`--` 后的字面参数和 pi 扩展缓存，无需安装对应 CLI。`tests/install.py` 使用真实命令检查配置重置、首次安装、重复执行后的内容和修改时间、冲突与无效配置。`cargo test --locked` 进一步检查请求重读、正文预算、项目元数据提取和安装文件的权限、符号链接等边界。
 
 安装对应 harness 后，可运行原生工具闭环测试：
 
 ```bash
 python tests/harnesses.py "$P2MCP_TEST_BIN" --harnesses \
-  codex claude opencode pi pi:responses pi:messages gemini qwen goose continue aider
+  codex claude opencode pi pi:responses pi:messages qwen goose continue aider
 ```
 
-测试使用独立服务、临时配置和本地 MCP 确定性回复。Codex、Claude Code、OpenCode、Pi、Gemini、Qwen Code、Goose、Continue 会实际执行工具、回传结果、显示最终文本并正常退出；Pi 分别检查 Chat、Responses 和 Anthropic。Aider 使用原生文本编辑格式修改临时文件，再通过下一轮请求读回文件内容。测试不会调用真实上游模型。
+测试使用独立服务、临时配置和本地 MCP 确定性回复。Codex、Claude Code、OpenCode、Pi、Qwen Code、Goose、Continue 会实际执行工具、回传结果、显示最终文本并正常退出。Pi 分别检查 Chat、Responses 和 Anthropic。Aider 使用原生文本编辑格式修改临时文件，再通过下一轮请求读回文件内容。测试不会调用真实上游模型。
 
 [0.1.9 实测记录](docs/validation-0.1.9.json) 保存了 Linux x86_64 上九种 harness、十一条协议用例的版本和结果。每项输出实际 CLI 版本、协议、工具执行或文件编辑结果和退出码；缺少 CLI 或任一闭环失败时，测试返回非零。可用 `--harnesses` 只检查本次改动影响的程序。如果通过 mise 等工具管理器安装，先让对应版本就绪，并使用能在临时配置目录下正常启动的可执行路径。
 

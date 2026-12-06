@@ -98,21 +98,6 @@ env = { P2MCP_WRAP_PI_BASE_URL = "{base_url}", P2MCP_WRAP_PI_MODEL = "{model_id}
 args = ["--extension", "{pi_extension}", "--provider", "p2mcp", "--model", "{model_id}"]
 env = { P2MCP_WRAP_PI_BASE_URL = "{base_url}", P2MCP_WRAP_PI_MODEL = "{model_id}", P2MCP_WRAP_PI_TOKEN = "{api_token}", P2MCP_WRAP_PI_API = "anthropic-messages" }
 
-[harnesses.gemini]
-program = "gemini"
-default_api = "gemini"
-
-[harnesses.gemini.adapters.gemini_generate_content]
-args = ["--model", "{model_id}"]
-unset_env = ["GOOGLE_GENAI_USE_GCA", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_VERTEX_BASE_URL", "GOOGLE_API_KEY", "GEMINI_API_KEY_AUTH_MECHANISM"]
-
-[harnesses.gemini.adapters.gemini_generate_content.env]
-GEMINI_API_KEY = "{api_token}"
-GOOGLE_GEMINI_BASE_URL = "{origin}"
-GOOGLE_GENAI_API_VERSION = "v1beta"
-GEMINI_CLI_AUTH_OVERRIDE = "gemini-api-key"
-GEMINI_MODEL = "{model_id}"
-
 # Optional harnesses: install their programs separately.
 [harnesses.aider]
 program = "aider"

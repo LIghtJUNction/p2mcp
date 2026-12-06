@@ -13,8 +13,6 @@ https://opencode.ai/docs/cli/  (--standalone; run)
 https://github.com/anomalyco/opencode/blob/dev/packages/cli/src/commands/commands.ts
 https://github.com/anomalyco/opencode/blob/dev/packages/util/src/global-roots.ts
 https://github.com/earendil-works/pi/tree/main/packages/coding-agent
-https://github.com/google-gemini/gemini-cli/blob/v0.71.1/packages/cli/src/config/config.ts
-https://github.com/google-gemini/gemini-cli/blob/v0.71.1/packages/cli/src/config/settings.ts
 """
 
 import argparse
@@ -36,7 +34,7 @@ import uuid
 
 CASES = (
     "codex", "claude", "opencode", "pi", "pi:responses", "pi:messages",
-    "gemini", "aider", "qwen", "goose", "continue",
+    "aider", "qwen", "goose", "continue",
 )
 
 
@@ -150,7 +148,7 @@ def shell_call(native, marker, directory):
         required = schema.get("required", [])
         if any(key not in args and key not in known_values for key in required):
             continue
-        # A description improves OpenCode/Gemini tool events; optional timeout
+        # A description improves OpenCode tool events; optional timeout
         # units differ by harness, so let each harness keep its own default.
         for key in required:
             if key not in args:
@@ -263,15 +261,6 @@ def cli_arguments(harness, directory, prompt, env):
         return ["--agent-dir", str(agent_dir), "--no-session", "--no-extensions",
                 "--no-mcp", "--no-skills", "--no-context-files", "--offline",
                 "--mode", "json", "-p", prompt]
-    if harness == "gemini":
-        home = directory / "gemini-home"
-        (home / ".gemini").mkdir(parents=True)
-        env.update({
-            "GEMINI_CLI_HOME": str(home),
-            "GEMINI_CLI_TRUST_WORKSPACE": "true",
-        })
-        return ["--prompt", prompt, "--output-format", "stream-json", "--debug",
-                "--allowed-tools", "run_shell_command", "--skip-trust"]
     if harness == "aider":
         config = directory / "aider.yaml"
         config.write_text("{}\n")

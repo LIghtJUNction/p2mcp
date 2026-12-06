@@ -13,8 +13,8 @@ import tomllib
 def main(binary, example):
     original = example.read_text()
     profiles = tomllib.loads(original)
-    names = ("codex", "claude", "opencode", "pi", "gemini", "aider", "qwen", "goose", "continue")
-    assert set(names) <= profiles["harnesses"].keys()
+    names = ("codex", "claude", "opencode", "pi", "aider", "qwen", "goose", "continue")
+    assert set(names) == profiles["harnesses"].keys()
     probe = (
         "import json,os,sys; "
         "print(json.dumps({'args':sys.argv[1:], 'env':{k:os.getenv(k) "
@@ -94,10 +94,6 @@ def main(binary, example):
                 subprocess.run([binary, "--config", str(config), "wrap", name],
                                capture_output=True, env=env, check=True, timeout=10)
                 assert cached.stat().st_mtime_ns == modified
-            elif name == "gemini":
-                assert values["GOOGLE_GEMINI_BASE_URL"] == "http://127.0.0.1:7330"
-                assert values["GOOGLE_GENAI_API_VERSION"] == "v1beta"
-                assert values["GEMINI_CLI_AUTH_OVERRIDE"] == "gemini-api-key"
             elif name in ("aider", "qwen"):
                 assert "http://127.0.0.1:7330/v1" in captured["args"]
                 assert values["OPENAI_API_KEY"] == "local-p2mcp"

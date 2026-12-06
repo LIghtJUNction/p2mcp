@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13
+
+- Remove the bundled Gemini CLI launcher. The native Google GenerateContent API remains available.
+
 ## 0.1.12
 
 - Use the shared virtual model `p2mcp-codex` across the bundled configuration without per-API model lists or defaults.
