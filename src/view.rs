@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     hash::{DefaultHasher, Hash, Hasher},
 };
@@ -22,6 +23,43 @@ fn digest<T: Hash + ?Sized>(value: &T) -> u64 {
     let mut hash = DefaultHasher::new();
     value.hash(&mut hash);
     hash.finish()
+}
+
+fn history_digest(protocol: Protocol, items: &[Value]) -> u64 {
+    if protocol != Protocol::AnthropicMessages {
+        return digest(items);
+    }
+    // Claude Code moves cache breakpoints between turns. They do not change
+    // model-visible history. Only strip the content block's own hint: a tool
+    // input or nested tool result may contain application data with this name.
+    let normalized: Vec<Cow<'_, Value>> = items
+        .iter()
+        .map(|item| {
+            let has_hint = item
+                .get("content")
+                .and_then(Value::as_array)
+                .is_some_and(|content| {
+                    content.iter().any(|block| {
+                        block
+                            .as_object()
+                            .is_some_and(|block| block.contains_key("cache_control"))
+                    })
+                });
+            if !has_hint {
+                return Cow::Borrowed(item);
+            }
+            let mut normalized = item.clone();
+            if let Some(content) = normalized.get_mut("content").and_then(Value::as_array_mut) {
+                for block in content {
+                    if let Some(block) = block.as_object_mut() {
+                        block.remove("cache_control");
+                    }
+                }
+            }
+            Cow::Owned(normalized)
+        })
+        .collect();
+    digest(normalized.as_slice())
 }
 
 pub(crate) fn receive(
@@ -56,7 +94,8 @@ pub(crate) fn receive(
     let mut next = Cursor {
         version: 3,
         scope: scope.unwrap_or_default(),
-        history: history.map(|items| (items.len(), digest(items.as_slice()))),
+        history: history
+            .map(|items| (items.len(), history_digest(request.session.protocol, items))),
         fields: ["tools", "system", "instructions", "systemInstruction"]
             .into_iter()
             .filter_map(|key| body.get(key).map(|value| (key.to_owned(), digest(value))))
@@ -78,9 +117,9 @@ pub(crate) fn receive(
         } else {
             match (previous.history, history) {
                 (Some((count, hash)), Some(items))
-                    if items
-                        .get(..count)
-                        .is_some_and(|prefix| digest(prefix) == hash) =>
+                    if items.get(..count).is_some_and(|prefix| {
+                        history_digest(request.session.protocol, prefix) == hash
+                    }) =>
                 {
                     offset = count;
                     None
@@ -127,4 +166,86 @@ pub(crate) fn receive(
         result["reset_reason"] = json!(reason);
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn anthropic_cache_breakpoints_do_not_change_history() {
+        let plain = vec![json!({"role": "user", "content": [
+            {"type": "text", "text": "retain this text"},
+            {"type": "text", "text": "and this text"},
+        ]})];
+        let mut cached = plain.clone();
+        cached[0]["content"][0]["cache_control"] = json!({"type": "ephemeral"});
+        let original = cached.clone();
+        let hash = history_digest(Protocol::AnthropicMessages, &cached);
+        assert_eq!(hash, digest(plain.as_slice()));
+        assert_eq!(
+            cached, original,
+            "fingerprinting must not mutate the request"
+        );
+        cached[0]["content"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("cache_control");
+        cached[0]["content"][1]["cache_control"] = json!({"type": "ephemeral", "ttl": "1h"});
+        assert_eq!(history_digest(Protocol::AnthropicMessages, &cached), hash);
+
+        for protocol in [
+            Protocol::OpenaiResponses,
+            Protocol::OpenaiChat,
+            Protocol::GeminiGenerateContent,
+        ] {
+            assert_ne!(
+                history_digest(protocol, &cached),
+                history_digest(protocol, &plain)
+            );
+        }
+    }
+
+    #[test]
+    fn anthropic_fingerprint_keeps_content_and_nested_application_fields() {
+        let history = vec![
+            json!({"role": "assistant", "content": [{
+                "type": "tool_use", "id": "toolu_1", "name": "Bash",
+                "input": {"command": "printf result", "cache_control": {"application": 1}},
+                "cache_control": {"type": "ephemeral"},
+            }]}),
+            json!({"role": "user", "content": [{
+                "type": "tool_result", "tool_use_id": "toolu_1", "is_error": false,
+                "content": [{"type": "text", "text": "result", "cache_control": "nested data"}],
+            }]}),
+        ];
+        let hash = history_digest(Protocol::AnthropicMessages, &history);
+        for (index, path, value) in [
+            (
+                0,
+                "/content/0/input/cache_control",
+                json!({"application": 2}),
+            ),
+            (0, "/content/0/id", json!("toolu_other")),
+            (
+                1,
+                "/content/0/content/0/cache_control",
+                json!("changed nested data"),
+            ),
+            (1, "/content/0/content/0/text", json!("changed result")),
+            (1, "/content/0/is_error", json!(true)),
+            (1, "/role", json!("assistant")),
+        ] {
+            let mut changed = history.clone();
+            *changed[index].pointer_mut(path).unwrap() = value;
+            assert_ne!(
+                history_digest(Protocol::AnthropicMessages, &changed),
+                hash,
+                "{path}"
+            );
+        }
+        let mut changed = history.clone();
+        changed[0]["cache_control"] = json!({"message_level": "not a content block"});
+        assert_ne!(history_digest(Protocol::AnthropicMessages, &changed), hash);
+    }
 }

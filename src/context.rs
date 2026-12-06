@@ -3,8 +3,10 @@ use std::collections::BTreeSet;
 use axum::http::HeaderMap;
 use serde::Serialize;
 use serde_json::Value;
+use uuid::Uuid;
 
 const MAX_PATH_BYTES: usize = 4096;
+const MAX_CLAUDE_METADATA_BYTES: usize = 4096;
 const MAX_WORKSPACES: usize = 32;
 const PREVIEW_CHARS: usize = 160;
 
@@ -43,7 +45,8 @@ impl RequestContext {
         .into_iter()
         .find_map(|name| header(headers, name, 256))
         .or_else(|| metadata_id(metadata))
-        .or_else(|| metadata_id(&turn));
+        .or_else(|| metadata_id(&turn))
+        .or_else(|| claude_session_id(request));
 
         let texts = user_texts(request);
         let environment = texts.iter().rev().find_map(|text| {
@@ -98,6 +101,19 @@ impl RequestContext {
         self.cwd.as_deref() == Some(workspace)
             || self.workspace_roots.iter().any(|root| root == workspace)
     }
+}
+
+// Claude Code 2.1.334 supplies a JSON envelope in metadata.user_id. The API's
+// generic user_id identifies a user, not a conversation: only use a validated
+// session UUID from this envelope, after explicit context headers/metadata.
+fn claude_session_id(request: &Value) -> Option<String> {
+    let encoded = request.pointer("/metadata/user_id")?.as_str()?;
+    if encoded.len() > MAX_CLAUDE_METADATA_BYTES {
+        return None;
+    }
+    let envelope: Value = serde_json::from_str(encoded).ok()?;
+    let session = envelope.get("session_id")?.as_str()?;
+    Some(Uuid::parse_str(session).ok()?.to_string())
 }
 
 fn valid(text: &str, limit: usize) -> Option<String> {
@@ -282,5 +298,77 @@ mod tests {
         assert_eq!(brief.chars().count(), PREVIEW_CHARS + 1);
         assert!(brief.ends_with('…'));
         assert_eq!(preview("<codex_internal_context source=\"user_goal\">\nUser set the goal: \"完成任务\"\n</codex_internal_context>").as_deref(), Some("完成任务"));
+    }
+    #[test]
+    fn claude_json_session_metadata_is_a_bounded_uuid_fallback() {
+        let id = "5f4e6a7b-42c3-4c5e-8f9a-0123456789ab";
+        let request = json!({"metadata": {"user_id": json!({
+            "device_id": "same-device", "account_uuid": "same-account",
+            "session_id": id.to_uppercase(),
+        }).to_string()}});
+        let original = request.clone();
+        let context = RequestContext::from_request(&HeaderMap::new(), &request);
+        assert_eq!(context.conversation_id.as_deref(), Some(id));
+        assert_eq!(request, original);
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-claude-code-session-id",
+            "explicit-claude-session".parse().unwrap(),
+        );
+        assert_eq!(
+            RequestContext::from_request(&headers, &request)
+                .conversation_id
+                .as_deref(),
+            Some("explicit-claude-session")
+        );
+        headers.insert(
+            "x-p2mcp-conversation-id",
+            "explicit-p2mcp-session".parse().unwrap(),
+        );
+        assert_eq!(
+            RequestContext::from_request(&headers, &request)
+                .conversation_id
+                .as_deref(),
+            Some("explicit-p2mcp-session")
+        );
+        let mut request = request;
+        request["client_metadata"] = json!({"thread_id": "explicit-thread"});
+        assert_eq!(
+            RequestContext::from_request(&HeaderMap::new(), &request)
+                .conversation_id
+                .as_deref(),
+            Some("explicit-thread")
+        );
+    }
+
+    #[test]
+    fn claude_account_ids_and_malformed_metadata_are_not_conversations() {
+        for value in [
+            Value::Null,
+            json!("account-only"),
+            json!("5f4e6a7b-42c3-4c5e-8f9a-0123456789ab"),
+            json!(json!({"account_uuid": "same-account", "device_id": "same-device"}).to_string()),
+            json!(json!({"session_id": 42}).to_string()),
+            json!(json!({"session_id": "not-a-uuid"}).to_string()),
+            json!("[\"5f4e6a7b-42c3-4c5e-8f9a-0123456789ab\"]"),
+            json!("{\"session_id\":"),
+            json!({"session_id": "5f4e6a7b-42c3-4c5e-8f9a-0123456789ab"}),
+            json!(
+                json!({
+                    "session_id": "5f4e6a7b-42c3-4c5e-8f9a-0123456789ab",
+                    "padding": "x".repeat(MAX_CLAUDE_METADATA_BYTES),
+                })
+                .to_string()
+            ),
+        ] {
+            let request = json!({"metadata": {"user_id": value}});
+            assert!(
+                RequestContext::from_request(&HeaderMap::new(), &request)
+                    .conversation_id
+                    .is_none(),
+                "{request}"
+            );
+        }
     }
 }

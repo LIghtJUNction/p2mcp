@@ -32,6 +32,8 @@ import urllib.error
 import urllib.request
 import uuid
 
+from smoke import accumulate_anthropic
+
 CASES = (
     "codex", "claude", "opencode", "pi", "pi:responses", "pi:messages",
     "aider", "qwen", "goose", "continue",
@@ -250,7 +252,7 @@ def cli_arguments(harness, directory, prompt, env):
                     "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"})
         return ["--strict-mcp-config", "--no-session-persistence", "--setting-sources", "user",
                 "--tools", "Bash", "--allowedTools", "Bash", "--output-format", "stream-json",
-                "--verbose", "-p", prompt]
+                "--verbose", "--include-partial-messages", "--session-id", str(uuid.uuid4()), "-p", prompt]
     if harness == "opencode":
         # --standalone is supplied by p2mcp.example.toml, not duplicated here.
         env.update({"OPENCODE_DISABLE_MODELS_FETCH": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1"})
@@ -335,7 +337,24 @@ def read_version(program, env):
         terminate_owned(process)
 
 
-def run_harness(binary, template, case, timeout):
+def override_claude_program(config, executable):
+    """Only change the temporary profile's executable; preserve its adapter."""
+    selected = False
+    changed = 0
+    lines = []
+    for line in config.splitlines(keepends=True):
+        if line.lstrip().startswith("["):
+            selected = line.strip() == "[harnesses.claude]"
+        if selected and re.match(r"\s*program\s*=", line):
+            line = f"program = {json.dumps(str(executable))}\n"
+            changed += 1
+        lines.append(line)
+    require(changed == 1, "expected one program field in [harnesses.claude]")
+    return "".join(lines)
+
+
+def run_harness(binary, template, case, timeout, capture_claude=False, claude_binary=None,
+                claude_tool_mode="parallel", claude_debug_log=False):
     harness, _, api_override = case.partition(":")
     with tempfile.TemporaryDirectory(prefix=f"p2mcp-{harness}-") as temporary:
         directory = Path(temporary)
@@ -346,6 +365,8 @@ def run_harness(binary, template, case, timeout):
         # local listener ports, test timeout, and process-local credentials.
         config_text = re.sub(r"(?m)^port\s*=\s*\d+\s*$", f"port = {port}", template.read_text())
         config_text = re.sub(r"(?m)^response_timeout_secs\s*=\s*\d+", f"response_timeout_secs = {int(timeout) + 10}", config_text)
+        if harness == "claude" and claude_binary is not None:
+            config_text = override_claude_program(config_text, claude_binary)
         config_data = tomllib.loads(config_text)
         require(config_data["port"] == port, "example config must have a global port")
         require("mcp" in config_data, "example config must enable HTTP MCP")
@@ -372,11 +393,17 @@ def run_harness(binary, template, case, timeout):
         final_marker = f"P2MCP_FINISHED_{nonce}"
         call_id = f"call_p2mcp_{nonce}"
         prompt = f"{request_marker}: This is a local integration test. Run the supplied shell tool once, then return the supplied final reply."
+        if harness == "claude":
+            prompt = f"{request_marker}: This is a local integration test. Run the two supplied independent shell calls, then return the supplied final reply."
         edit_file = workspace / "marker.txt"
         if harness == "aider":
             edit_file.write_text("P2MCP_ORIGINAL\n")
             prompt = f"{request_marker}: Replace marker.txt with the supplied content."
         native_args = cli_arguments(harness, directory, prompt, env)
+        debug_path = directory / "claude.debug.log"
+        if harness == "claude" and claude_debug_log:
+            native_args.extend(["--debug-file", str(debug_path)])
+        claude_session_id = native_args[native_args.index("--session-id") + 1] if harness == "claude" else None
         version_text = read_version(program, env)
         command = [binary, "--config", str(config), "wrap", harness]
         if api_override:
@@ -389,6 +416,12 @@ def run_harness(binary, template, case, timeout):
         server = child = None
         trace = []
         tool_name = None
+        claude_calls = []
+        claude_previous = None
+        claude_sent_count = 0
+        claude_rounds = []
+        claude_metrics = {}
+        progress_marker = f"P2MCP_COMMENTARY_{nonce}"
         executed = finished = aider_edited = False
         side_count = 0
         handled = set()
@@ -437,9 +470,16 @@ def run_harness(binary, template, case, timeout):
                         candidate = shell_call(native, execution_marker, workspace)
                         contains_prompt = request_marker in json.dumps(native, ensure_ascii=False)
                         trace.append({"request_id": request_id, "has_prompt": contains_prompt,
-                                      "shell_tool": candidate[0] if candidate else None, "tool_results": len(results)})
+                                      "shell_tool": candidate[0] if candidate else None, "tool_results": len(results),
+                                      **({"native_messages": claude_message_summary(native)} if harness == "claude" else {})})
                         reply = {"session_hash": received["session_hash"]}
-                        if harness == "aider" and contains_prompt:
+                        if harness == "claude" and contains_prompt and candidate and tool_name is None:
+                            print(json.dumps({"event": "claude_context",
+                                              **claude_context_snapshot(active[0], claude_session_id)}), flush=True)
+                        if capture_claude and harness == "claude" and contains_prompt and candidate:
+                            reply["text"] = final_marker
+                            executed = finished = True
+                        elif harness == "aider" and contains_prompt:
                             if not aider_edited:
                                 require("P2MCP_ORIGINAL" in json.dumps(native),
                                         "Aider did not send the original file content")
@@ -454,12 +494,65 @@ def run_harness(binary, template, case, timeout):
                         elif results and contains_prompt:
                             require(execution_marker in json.dumps(results), f"tool output lacks execution marker: {results}")
                             require(not failed_tool_output(results), f"tool failed: {results}")
-                            executed = True
-                            finished = True
-                            reply["text"] = final_marker
+                            if harness == "claude":
+                                blocks = [block for message in native.get("messages", [])
+                                          if message.get("role") == "assistant"
+                                          and isinstance(message.get("content"), list)
+                                          for block in message["content"]]
+                                require(any(block.get("text") == progress_marker for block in blocks),
+                                        "Claude lost text accompanying the tool calls")
+                                for index, call in enumerate(claude_calls[:claude_sent_count]):
+                                    expected_marker = execution_marker + (f"_{index + 1}" if index else "")
+                                    outputs = tool_results(native, call["id"], call["name"])
+                                    require(outputs and expected_marker in json.dumps(outputs),
+                                            f"Claude did not return the expected result for {call['id']}")
+                                    require(not failed_tool_output(outputs), f"Claude tool failed: {outputs}")
+                                    require(any(block.get("type") == "tool_use"
+                                                and block.get("id") == call["id"]
+                                                and block.get("name") == call["name"]
+                                                and block.get("input") == call["arguments"]
+                                                for block in blocks), "Claude changed a native tool_use block")
+                                require(claude_previous and claude_previous.get("cursor"),
+                                        "Claude request lacks native conversation identity for cursor reuse")
+                                delta = mcp.tool("receive", {**selector, "cursor": claude_previous["cursor"]})
+                                original = claude_previous["requests"][0]["request"]
+                                offset = len(original["messages"])
+                                require(delta["view"] == "delta" and delta["history_offset"] == offset,
+                                        f"Claude follow-up did not preserve its cursor: {delta.get('reset_reason')}")
+                                require(delta["requests"][0]["request"]["messages"] == native["messages"][offset:],
+                                        "Claude cursor omitted or changed tool feedback")
+                                if native.get("tools") == original.get("tools"):
+                                    require("tools" in delta["omitted_fields"], "unchanged Claude tools were repeated")
+                                full_bytes = len(json.dumps(received, ensure_ascii=False).encode())
+                                delta_bytes = len(json.dumps(delta, ensure_ascii=False).encode())
+                                require(delta_bytes < full_bytes, "Claude delta did not reduce response bytes")
+                                metric = {"full_receive_bytes": full_bytes,
+                                          "delta_receive_bytes": delta_bytes, "history_offset": offset}
+                                claude_metrics.update(metric)
+                                claude_metrics.setdefault("receive_rounds", []).append(metric)
+                                claude_previous = received
+                            if harness == "claude" and claude_tool_mode == "serial" and claude_sent_count == 1:
+                                reply["text"] = progress_marker + "_2"
+                                reply["tool_calls"] = [claude_calls[1]]
+                                claude_sent_count = 2
+                                claude_rounds.append((reply["text"], reply["tool_calls"]))
+                            else:
+                                executed = True
+                                finished = True
+                                reply["text"] = final_marker
                         elif contains_prompt and candidate and tool_name is None:
                             tool_name, arguments = candidate
                             reply["tool_calls"] = [{"id": call_id, "name": tool_name, "arguments": arguments}]
+                            if harness == "claude":
+                                second_name, second_arguments = shell_call(native, execution_marker + "_2", workspace)
+                                reply["text"] = progress_marker
+                                reply["tool_calls"].append({"id": f"call_p2mcp_{uuid.uuid4().hex}", "name": second_name,
+                                                            "arguments": second_arguments})
+                                claude_calls = reply["tool_calls"]
+                                claude_sent_count = 1 if claude_tool_mode == "serial" else len(claude_calls)
+                                reply["tool_calls"] = claude_calls[:claude_sent_count]
+                                claude_rounds.append((reply["text"], reply["tool_calls"]))
+                                claude_previous = received
                         elif contains_prompt and candidate and not finished:
                             raise HarnessFailure(f"main request continued without the expected {tool_name} tool result; history tail: {json.dumps(native.get('contents', native.get('messages', []))[-4:], ensure_ascii=False)[-6000:]}")
                         else:
@@ -489,17 +582,27 @@ def run_harness(binary, template, case, timeout):
                 require(child.returncode == 0, f"{harness} exited {child.returncode}")
                 require(executed and finished, "native action, readback and final reply were not all observed")
                 require(final_marker in log_tail(stdout_path, 2000000), "final reply missing from harness stdout")
+            if harness == "claude" and not capture_claude:
+                claude_metrics.update(verify_claude_events(stdout_path, claude_rounds))
+                claude_metrics["tool_mode"] = claude_tool_mode
             if preserved_settings is not None:
                 require(claude_settings.read_bytes() == preserved_settings, "Claude settings changed")
             result = {"harness": case, "version": version_text, "protocol": protocol, "tool": tool_name,
-                      "tool_executed": executed and harness != "aider", "final_displayed": True,
+                      "tool_executed": executed and harness != "aider" and not capture_claude, "final_displayed": True,
                       "exit_code": child.returncode, "auxiliary_requests": side_count}
+            if harness == "claude":
+                result.update(claude_metrics)
+                if capture_claude:
+                    result["context_capture"] = True
             if harness == "aider":
                 result.update({"file_edited": executed, "file_readback": finished})
             print(json.dumps(result), flush=True)
             return result
         except Exception as error:
             print(f"\n{harness} FAILED: {error}\nrequest trace: {json.dumps(trace)}", file=sys.stderr)
+            if harness == "claude" and claude_debug_log:
+                print("Claude debug summary: " + json.dumps(claude_debug_summary(debug_path, claude_calls)),
+                      file=sys.stderr)
             for label, path in (("harness stdout", stdout_path), ("harness stderr", stderr_path), ("bridge", server_path)):
                 text = log_tail(path)
                 if text:
@@ -510,20 +613,168 @@ def run_harness(binary, template, case, timeout):
             terminate_owned(server)
 
 
+def claude_message_summary(native):
+    """Small failure trace: message shape and tool feedback, no system/tools/metadata."""
+    output = []
+    for index, message in enumerate(native.get("messages", [])):
+        content = message.get("content")
+        entry = {"index": index, "role": message.get("role"),
+                 "content_type": type(content).__name__}
+        if isinstance(content, list):
+            entry["block_types"] = [block.get("type") for block in content if isinstance(block, dict)]
+            entries = []
+            cache = []
+            for block_index, block in enumerate(content):
+                if not isinstance(block, dict):
+                    continue
+                if "cache_control" in block:
+                    cache.append({"index": block_index, "value": block["cache_control"]})
+                kind = block.get("type")
+                if kind not in ("tool_use", "tool_result"):
+                    continue
+                item = {key: block[key] for key in ("type", "id", "name", "tool_use_id", "is_error")
+                        if key in block}
+                if kind == "tool_result":
+                    result = block.get("content")
+                    if isinstance(result, str):
+                        item["content"] = result[:2000]
+                    elif isinstance(result, list):
+                        item["content"] = [{"type": part.get("type"), "text": part.get("text", "")[:2000]}
+                                           for part in result if isinstance(part, dict)]
+                    else:
+                        item["content_type"] = type(result).__name__
+                entries.append(item)
+            entry["tools"] = entries
+            if cache:
+                entry["cache_control"] = cache
+        output.append(entry)
+    return output
+
+
+def claude_context_snapshot(received, expected_session):
+    """Expose the disposable session envelope shape, never device/account IDs."""
+    native = received["request"]
+    raw = native.get("metadata", {}).get("user_id")
+    result = {"requested_session_id": expected_session,
+              "conversation_id": received.get("conversation_id"),
+              "cwd_source": received.get("cwd_source"),
+              "metadata_user_id_type": type(raw).__name__}
+    envelope = None
+    if isinstance(raw, str) and len(raw) <= 65536:
+        try:
+            envelope = json.loads(raw)
+        except ValueError:
+            pass
+    if isinstance(envelope, dict):
+        result["metadata_user_id_format"] = "json"
+        result["metadata_user_id_keys"] = sorted(envelope)
+        session = envelope.get("session_id")
+    elif isinstance(raw, str):
+        result["metadata_user_id_format"] = "legacy" if "_session_" in raw else "opaque"
+        session = raw.rsplit("_session_", 1)[1] if "_session_" in raw else None
+    else:
+        result["metadata_user_id_format"] = "missing" if raw is None else "other"
+        session = None
+    if isinstance(session, str):
+        try:
+            result["metadata_session_id"] = str(uuid.UUID(session))
+        except ValueError:
+            result["metadata_session_id_type"] = "non-UUID string"
+    elif session is not None:
+        result["metadata_session_id_type"] = type(session).__name__
+    return result
+
+
+def claude_debug_summary(path, calls):
+    """Return fixed diagnostic tags and fixture IDs, never raw debug log text."""
+    tags = ("ensureToolResultPairing", "Message structure",
+            "[Tool result missing due to internal error]",
+            "[Orphaned tool result removed due to conversation resume]")
+    summary = {"present": path.is_file(), "counts": {tag: 0 for tag in tags}, "matches": []}
+    if not path.is_file():
+        return summary
+    expected_ids = {call["id"] for call in calls}
+    with path.open(errors="replace") as log:
+        for number, line in enumerate(log, 1):
+            found = [tag for tag in tags if tag in line]
+            if not found:
+                continue
+            for tag in found:
+                summary["counts"][tag] += 1
+            if len(summary["matches"]) < 30:
+                summary["matches"].append({
+                    "line": number, "tags": found,
+                    "call_ids": sorted(call_id for call_id in expected_ids
+                                       if re.search(r"(?<![\w-])" + re.escape(call_id) + r"(?![\w-])", line)),
+                    "roles_and_blocks": re.findall(r"\b(?:assistant|user|system|tool_use|tool_result)\b", line)[:50],
+                })
+    return summary
+
+
+def verify_claude_events(stdout_path, rounds):
+    """Verify every sent tool round, including a separate handoff for serial mode."""
+    records = [json.loads(line) for line in stdout_path.read_text().splitlines()
+               if line.startswith("{")]
+    events = [record["event"] for record in records if record.get("type") == "stream_event"]
+    require(events, "Claude --include-partial-messages emitted no native events")
+    current = []
+    matched = set()
+    for event in events:
+        if event.get("type") == "message_start":
+            require(not current, "Claude started a message before the previous one stopped")
+        current.append(event)
+        if event.get("type") != "message_stop":
+            continue
+        body = "".join(f"event: {frame['type']}\ndata: {json.dumps(frame)}\n\n" for frame in current)
+        response = accumulate_anthropic(body)
+        for index, (progress, calls) in enumerate(rounds):
+            if not any(block.get("id") == calls[0]["id"] for block in response["content"]):
+                continue
+            expected = [{"type": "text", "text": progress}] + [
+                {"type": "tool_use", "id": call["id"], "name": call["name"], "input": call["arguments"]}
+                for call in calls
+            ]
+            require(index not in matched, "Claude duplicated a tool message")
+            require(response["content"] == expected, "Claude partial-event content differs from the sent response")
+            require(response["stop_reason"] == "tool_use", "Claude tool stream lost its handoff reason")
+            matched.add(index)
+        current = []
+    require(not current and len(matched) == len(rounds), "Claude tool stream did not finish every round")
+    return {"tool_calls": sum(len(calls) for _, calls in rounds), "tool_rounds": len(rounds),
+            "parallel_tool_calls": max(len(calls) for _, calls in rounds),
+            "partial_events": len(events), "commentary_displayed": True}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", nargs="?", default="target/debug/p2mcp")
     parser.add_argument("--template", type=Path, default=Path(__file__).resolve().parent.parent / "p2mcp.example.toml")
     parser.add_argument("--harnesses", nargs="+", choices=CASES, default=list(CASES))
     parser.add_argument("--timeout", type=float, default=90)
+    parser.add_argument("--capture-claude-context", action="store_true",
+                        help="Run only Claude and print sanitized native session metadata before a local final reply")
+    parser.add_argument("--claude-bin", type=Path,
+                        help="Installed Claude executable to use in the temporary test profile, bypassing installer shims")
+    parser.add_argument("--claude-tool-mode", choices=("parallel", "serial"), default="parallel",
+                        help="Claude test only: send two tools together, or verify each in a separate API turn")
+    parser.add_argument("--claude-debug-log", action="store_true",
+                        help="Claude test only: enable a temporary debug file and print sanitized failure tags")
     args = parser.parse_args()
+    if args.claude_bin is not None:
+        args.claude_bin = args.claude_bin.resolve()
+        require(args.claude_bin.is_file() and os.access(args.claude_bin, os.X_OK),
+                f"Claude executable not found or not executable: {args.claude_bin}")
+    require(not args.capture_claude_context or args.harnesses == ["claude"],
+            "--capture-claude-context requires --harnesses claude")
     binary = str(Path(args.binary).resolve())
     require(Path(binary).is_file(), f"p2mcp binary not found: {binary}")
     require(args.template.is_file(), f"example template not found: {args.template}; use --template")
     failures = []
     for harness in args.harnesses:
         try:
-            run_harness(binary, args.template, harness, args.timeout)
+            run_harness(binary, args.template, harness, args.timeout,
+                        args.capture_claude_context, args.claude_bin,
+                        args.claude_tool_mode, args.claude_debug_log)
         except Exception as error:
             failures.append(f"{harness}: {error}")
     if failures:

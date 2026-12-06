@@ -70,6 +70,8 @@ pub(crate) enum ToolCallKind {
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ToolCall {
+    /// Tool-call ID, preserved unchanged. For Claude Code, independently generate
+    /// a new UUID-based ID per call instead of adding a suffix to an earlier ID.
     pub id: String,
     pub name: String,
     /// Exact namespace from the request's tool definition; OpenAI Responses only.
@@ -162,14 +164,17 @@ fn tool_reply(session: &Session, text: Option<&str>, calls: &[ToolCall]) -> Resu
         return responses_tool_reply(session, text, calls);
     }
     ensure!(
-        text.is_none(),
-        "text with tool_calls requires OpenAI Responses"
-    );
-    ensure!(
         calls
             .iter()
             .all(|call| call.namespace.is_none() && call.kind == ToolCallKind::Function),
         "namespace and custom tool calls require OpenAI Responses"
+    );
+    if session.protocol == Protocol::AnthropicMessages {
+        return anthropic_tool_reply(session, text, calls);
+    }
+    ensure!(
+        text.is_none(),
+        "text with tool_calls requires OpenAI Responses or Anthropic Messages"
     );
     if session.stream {
         let mut payload = Vec::new();
@@ -230,6 +235,85 @@ fn tool_reply(session: &Session, text: Option<&str>, calls: &[ToolCall]) -> Resu
             calls.len(),
         )
     }
+}
+
+// Preserve native Anthropic block order, tool IDs and object inputs. Tool replies
+// can include progress text; the final stop_reason must still hand off to tools.
+fn anthropic_tool_reply(
+    session: &Session,
+    text: Option<&str>,
+    calls: &[ToolCall],
+) -> Result<Vec<u8>> {
+    let mut content = Vec::new();
+    if let Some(text) = text {
+        content.push(json!({"type": "text", "text": text}));
+    }
+    for call in calls {
+        content.push(json!({
+            "type": "tool_use", "id": call.id, "name": call.name,
+            "input": call.arguments,
+        }));
+    }
+    let response = json!({
+        "id": response_id(session), "type": "message", "role": "assistant",
+        "model": session.model_id, "content": content, "stop_reason": "tool_use",
+        "stop_sequence": null, "usage": {"input_tokens": 0, "output_tokens": 0},
+    });
+    if !session.stream {
+        let body = serde_json::to_vec(&response)?;
+        ensure!(
+            body.len() <= MAX_BODY_BYTES,
+            "JSON response exceeds byte limit"
+        );
+        return Ok(body);
+    }
+
+    let mut body = Vec::new();
+    let mut emit = |kind: &str, mut event: Value| -> Result<()> {
+        event["type"] = json!(kind);
+        let frame = format!("event: {kind}\ndata: {event}\n\n");
+        ensure!(
+            frame.len() <= MAX_BODY_BYTES - body.len(),
+            "streaming reply exceeds byte limit"
+        );
+        body.extend_from_slice(frame.as_bytes());
+        Ok(())
+    };
+    let mut started = response.clone();
+    started["content"] = json!([]);
+    started["stop_reason"] = Value::Null;
+    emit("message_start", json!({"message": started}))?;
+    for (index, block) in content.iter().enumerate() {
+        let is_text = block["type"] == "text";
+        let mut start = block.clone();
+        start[if is_text { "text" } else { "input" }] = if is_text { json!("") } else { json!({}) };
+        emit(
+            "content_block_start",
+            json!({"index": index, "content_block": start}),
+        )?;
+        let delta = if is_text {
+            json!({"type": "text_delta", "text": block["text"]})
+        } else {
+            json!({
+                "type": "input_json_delta",
+                "partial_json": serde_json::to_string(&block["input"])?,
+            })
+        };
+        emit(
+            "content_block_delta",
+            json!({"index": index, "delta": delta}),
+        )?;
+        emit("content_block_stop", json!({"index": index}))?;
+    }
+    emit(
+        "message_delta",
+        json!({
+            "delta": {"stop_reason": "tool_use", "stop_sequence": null},
+            "usage": {"output_tokens": 0},
+        }),
+    )?;
+    emit("message_stop", json!({}))?;
+    Ok(body)
 }
 
 // Keep Responses-only fields out of the Chat conversion path.

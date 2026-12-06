@@ -288,38 +288,62 @@ impl Bridge {
     }
 
     pub fn receive(&self, model_id: &str, session_id: Uuid) -> Result<Arc<Request>> {
-        let mut state = self.state();
-        let Some(inbox) = state.inboxes.get_mut(model_id) else {
-            bail!("unknown model ID {model_id}");
-        };
-        if let Some(received) = inbox
-            .pending
-            .get(&session_id)
-            .and_then(|pending| pending.received.as_ref())
-        {
-            return Ok(Arc::clone(&received.request));
-        }
-        let queued = inbox
-            .buffered
-            .iter()
-            .position(|entry| entry.request.session.session_id == session_id)
-            .and_then(|index| inbox.buffered.remove(index));
-        let Some(Buffered { mut request, bytes }) = queued else {
-            bail!("no buffered harness request for {model_id} ({session_id})");
-        };
+        self.state().receive(model_id, session_id, None)
+    }
 
-        request.active = inbox.pending.contains_key(&session_id);
-        let request = Arc::new(request);
-        if let Some(pending) = inbox.pending.get_mut(&session_id) {
-            pending.received = Some(Received {
-                request: Arc::clone(&request),
-                bytes,
-            });
+    pub fn receive_conversation(
+        &self,
+        model_id: Option<&str>,
+        conversation_id: &str,
+        request_id: Option<Uuid>,
+    ) -> Result<Arc<Request>> {
+        ensure!(
+            !conversation_id.trim().is_empty()
+                && conversation_id.len() <= 256
+                && !conversation_id.chars().any(char::is_control),
+            "conversation_id must be a non-empty identifier of at most 256 bytes without control characters"
+        );
+        let mut state = self.state();
+        let (model, id) = if let Some(id) = request_id {
+            let actual = state
+                .requests
+                .get(&id)
+                .with_context(|| format!("no active or buffered harness request ({id})"))?;
+            if let Some(expected) = model_id {
+                ensure!(
+                    actual == expected,
+                    "request {id} does not belong to model {expected:?}"
+                );
+            }
+            (actual.clone(), id)
         } else {
-            inbox.request_bytes -= bytes;
-        }
-        state.prune(&request.session);
-        Ok(request)
+            if let Some(model) = model_id {
+                ensure!(
+                    state.inboxes.contains_key(model),
+                    "unknown model ID {model}"
+                );
+            }
+            let mut matches = state
+                .inboxes
+                .iter()
+                .filter(|(model, _)| model_id.is_none_or(|expected| expected == *model))
+                .flat_map(|(model, inbox)| {
+                    inbox.pending.values().map(move |pending| (model, pending))
+                })
+                .filter(|(_, pending)| {
+                    pending.session.context.conversation_id.as_deref() == Some(conversation_id)
+                });
+            let (model, pending) = matches.next().with_context(|| {
+                format!("no active harness request for conversation {conversation_id:?}")
+            })?;
+            ensure!(
+                matches.next().is_none(),
+                "multiple active harness requests match conversation {conversation_id:?}; provide request_id or narrow model_id"
+            );
+            (model.clone(), pending.session.request_id)
+        };
+        // Selection, assertions and reading share the lock: a failed filter cannot consume a request.
+        state.receive(&model, id, Some(conversation_id))
     }
 
     pub fn session(&self, model_id: &str, session_id: Uuid) -> Result<Session> {
@@ -391,6 +415,63 @@ impl Bridge {
 }
 
 impl State {
+    fn receive(
+        &mut self,
+        model_id: &str,
+        session_id: Uuid,
+        conversation_id: Option<&str>,
+    ) -> Result<Arc<Request>> {
+        let Some(inbox) = self.inboxes.get_mut(model_id) else {
+            bail!("unknown model ID {model_id}");
+        };
+        if let Some(expected) = conversation_id {
+            let session = inbox
+                .pending
+                .get(&session_id)
+                .map(|pending| &pending.session)
+                .or_else(|| {
+                    inbox
+                        .buffered
+                        .iter()
+                        .find(|entry| entry.request.session.session_id == session_id)
+                        .map(|entry| &entry.request.session)
+                })
+                .with_context(|| format!("no active or buffered harness request ({session_id})"))?;
+            ensure!(
+                session.context.conversation_id.as_deref() == Some(expected),
+                "request {session_id} does not belong to conversation {expected:?}"
+            );
+        }
+        if let Some(received) = inbox
+            .pending
+            .get(&session_id)
+            .and_then(|pending| pending.received.as_ref())
+        {
+            return Ok(Arc::clone(&received.request));
+        }
+        let queued = inbox
+            .buffered
+            .iter()
+            .position(|entry| entry.request.session.session_id == session_id)
+            .and_then(|index| inbox.buffered.remove(index));
+        let Some(Buffered { mut request, bytes }) = queued else {
+            bail!("no buffered harness request for {model_id} ({session_id})");
+        };
+
+        request.active = inbox.pending.contains_key(&session_id);
+        let request = Arc::new(request);
+        if let Some(pending) = inbox.pending.get_mut(&session_id) {
+            pending.received = Some(Received {
+                request: Arc::clone(&request),
+                bytes,
+            });
+        } else {
+            inbox.request_bytes -= bytes;
+        }
+        self.prune(&request.session);
+        Ok(request)
+    }
+
     fn session_exists(&self, session: &Session) -> bool {
         self.inboxes.get(&session.model_id).is_some_and(|inbox| {
             inbox.pending.contains_key(&session.session_id)
@@ -493,6 +574,69 @@ mod tests {
             json!({}),
             bytes,
         )
+    }
+
+    #[test]
+    fn conversation_selection_is_active_unique_and_does_not_consume_failed_assertions() {
+        let bridge = fixture();
+        let first = enqueue(&bridge, 7).unwrap();
+        for invalid in ["".to_owned(), "x".repeat(257), "thread\n".to_owned()] {
+            assert!(bridge.receive_conversation(None, &invalid, None).is_err());
+        }
+        assert!(
+            bridge
+                .receive_conversation(Some("missing"), "thread", None)
+                .is_err()
+        );
+        assert!(
+            bridge
+                .receive_conversation(None, "other", Some(first.session.request_id))
+                .is_err()
+        );
+        assert!(
+            bridge
+                .receive_conversation(Some("other"), "thread", Some(first.session.request_id))
+                .is_err()
+        );
+        {
+            let state = bridge.state();
+            let inbox = &state.inboxes["fixture"];
+            assert_eq!(inbox.buffered.len(), 1);
+            assert_eq!(inbox.request_bytes, 7);
+            assert!(inbox.pending[&first.session.request_id].received.is_none());
+        }
+        let second = enqueue(&bridge, 11).unwrap();
+        let second_id = second.session.request_id;
+        let error = bridge
+            .receive_conversation(Some("fixture"), "thread", None)
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("multiple active"));
+        assert_eq!(bridge.state().inboxes["fixture"].buffered.len(), 2);
+        drop(second);
+
+        let received = bridge.receive_conversation(None, "thread", None).unwrap();
+        assert_eq!(received.session.request_id, first.session.request_id);
+        assert!(received.active);
+        let again = bridge
+            .receive_conversation(Some("fixture"), "thread", None)
+            .unwrap();
+        assert!(Arc::ptr_eq(&received, &again));
+        drop(first);
+        assert!(bridge.receive_conversation(None, "thread", None).is_err());
+        assert_eq!(bridge.state().inboxes["fixture"].buffered.len(), 1);
+        assert!(
+            bridge
+                .receive_conversation(None, "other", Some(second_id))
+                .is_err()
+        );
+        assert_eq!(bridge.state().inboxes["fixture"].request_bytes, 11);
+        let ended = bridge
+            .receive_conversation(None, "thread", Some(second_id))
+            .unwrap();
+        assert_eq!(ended.session.request_id, second_id);
+        assert!(!ended.active);
+        assert_eq!(bridge.state().inboxes["fixture"].request_bytes, 0);
     }
 
     #[test]

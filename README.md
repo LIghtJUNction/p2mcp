@@ -241,7 +241,7 @@ HTTP 和 stdio 提供同样的四个工具。MCP 的 `tools/list` 返回每个�
 | --- | --- | --- |
 | `list_models` | 无，传 `{}` 即可 | `models`，包含模型 ID、配置状态、协议、缓冲数和活跃请求数 |
 | `list_sessions` | 下表的五个筛选字段，均可省略 | `sessions`，包含请求 ID、协议、流式状态、接收时间及会话与工作区信息 |
-| `receive` | 请求定位参数，可加 `cursor` 和 `include_tools` | `requests` 中的完整或增量请求、`view`、`cursor` 和 `session_hash` |
+| `receive` | 请求定位参数或 `conversation_id`，可加 `cursor` 和 `include_tools` | `requests` 中的完整或增量请求、`view`、`cursor` 和 `session_hash` |
 | `respond` | 请求定位参数，再选一种响应形式 | 将响应交给活跃请求，返回 `delivered: true` 和 `session_hash` |
 
 | 工具 | 参数 | 类型 | 用途 |
@@ -255,6 +255,7 @@ HTTP 和 stdio 提供同样的四个工具。MCP 的 `tools/list` 返回每个�
 | `receive`、`respond` | `session_id` | UUID 字符串 | `request_id` 的兼容名称 |
 | `receive`、`respond` | `session_hash` | 字符串 | 此前返回的 11 字符请求短哈希 |
 | `receive`、`respond` | `model_id` | 字符串 | 可与 UUID 一起传入，用来核对请求所属的模型 |
+| `receive` | `conversation_id` | 字符串 | 精确选择该会话唯一的活跃请求；可与 `model_id` 筛选或请求 UUID 断言组合，不与 `session_hash` 混用 |
 | `receive` | `cursor` | 字符串 | 可选，沿用前一次响应返回的 cursor 请求增量 |
 | `receive` | `include_tools` | 布尔值 | 可选，`true` 强制返回工具定义，`false` 省略，缺省跟随 cursor 去重 |
 | `respond` | `text` | 字符串 | 助手文本，由服务按请求的协议和流式模式编码 |
@@ -262,12 +263,24 @@ HTTP 和 stdio 提供同样的四个工具。MCP 的 `tools/list` 返回每个�
 | `respond` | `response_json` | 对象 | 非流式请求的原生完整 JSON 响应 |
 | `respond` | `response_sse` | 字符串 | 流式请求的原生完整 SSE 帧。包含协议的终止事件，每帧以空行结束 |
 
-`receive` 和 `respond` 必须在 `request_id`、`session_id`、`session_hash` 中选一个。使用短哈希时省略 `model_id`。`respond` 选择快捷文本、快捷工具调用或一种完整原生响应。OpenAI Responses 的 `text` 可以和 `tool_calls` 一起发送；此时文本是工具调用前的 `commentary`。完整的 `response_json`、`response_sse` 各自独立使用。
+按单次请求定位时，`receive` 和 `respond` 在 `request_id`、`session_id`、`session_hash` 中选一个。使用短哈希时省略 `model_id` 和 `conversation_id`。`receive` 也可以只传 `conversation_id`，选择该会话唯一的活跃请求；`respond` 仍要求单次请求的 UUID 或短哈希。`respond` 选择快捷文本、快捷工具调用或一种完整原生响应。Anthropic Messages 和 OpenAI Responses 的 `text` 可以和 `tool_calls` 一起发送；前者生成工具调用前的 `text` block，后者生成 `commentary`。完整的 `response_json`、`response_sse` 各自独立使用。
 
-例如，Claude Code 的 Bash 调用可以直接发送下面的参数。工具名和参数来自当前 harness 提供的定义；p2mcp 自动生成对应的 JSON 或 SSE，包括调用 ID 和结束事件。
+### 沿用同一会话读取下一轮
+
+首次用 `list_sessions` 确认目标 harness 的 `conversation_id` 后，可在每轮直接调用 `receive`，省去再次列出请求的步骤。保留上下文时传入上轮返回的 `cursor`；已知工具定义时可加 `include_tools: false`。例如，通过支持绝对挂载调用的 SSMCP 读取：
+
+```text
+call /p2mcp receive {"conversation_id":"CONVERSATION_ID","cursor":"PREVIOUS_CURSOR","include_tools":false}
+```
+
+`conversation_id` 精确匹配稳定会话标识，只自动选择仍在等回复的请求，并允许重读已经读取的活跃请求。没有活跃请求时返回错误，不会读取旧的已结束缓冲；多个活跃请求匹配时也返回错误，可加 `model_id` 缩小范围，或用 `list_sessions` 确认具体 `request_id`。同一模型在同一会话内有多个活跃请求时必须提供请求 UUID。
+
+同时提供 `conversation_id`、`model_id` 和请求 UUID 时，所有条件必须匹配，错误的断言不会消费请求。明确指定 UUID 仍可读取已结束的未读缓冲。收到请求后，用本次返回的 `request_id` 或 `session_hash` 回复；`respond` 不接受 `conversation_id`。
+
+例如，Claude Code 的 Bash 调用可以直接发送下面的参数。工具名和参数来自当前 harness 提供的定义，调用方为每次调用提供新的独立 ID；p2mcp 保留传入的调用 ID，生成对应的 JSON 或 SSE 及结束事件。
 
 ```json
-{"session_hash":"QkUjpfUTjLg","tool_calls":[{"id":"call_check","name":"Bash","arguments":{"command":"printf P2MCP_OK","description":"Check the bridge"}}]}
+{"session_hash":"QkUjpfUTjLg","tool_calls":[{"id":"call_0f58f5945b844b6c9bffb4ce2aaf41c5","name":"Bash","arguments":{"command":"printf P2MCP_OK","description":"Check the bridge"}}]}
 ```
 
 ### 控制 Codex 的工具循环
@@ -282,7 +295,7 @@ HTTP 和 stdio 提供同样的四个工具。MCP 的 `tools/list` 返回每个�
 | 自定义工具 | `id`、`name`、`type: "custom"`、`input` | `custom_tool_call`，`input` 保留换行、引号和 Unicode 原文 |
 | 命名空间 | 在上述调用中增加 `namespace` | 保留原生命名空间字段 |
 
-函数调用使用 `arguments`，自定义工具使用 `input`，两者互斥。命名空间、自定义工具及文本与工具混合响应用于 OpenAI Responses；其他协议遇到这些扩展会返回明确错误，并保留活跃请求供修正。
+函数调用使用 `arguments`，自定义工具使用 `input`，两者互斥。命名空间和自定义工具用于 OpenAI Responses；其他协议遇到这些扩展会返回明确错误，并保留活跃请求供修正。文本与工具混合响应同时支持 Anthropic Messages 和 OpenAI Responses。
 
 例如，在一次回复中说明进度并让 Codex 运行它当前提供的 `exec_command`：
 
@@ -320,7 +333,56 @@ Codex 执行后会发出下一次模型请求。再次筛选同一会话的活�
 
 这些字段对齐 [Codex 0.174.0 的原生响应类型](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/protocol/src/models.rs)与[工具声明](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tools/src/responses_api.rs)。快捷回复自动生成 JSON 或带完整终止事件的 SSE；需要其他原生事件时仍可使用 `response_sse`。
 
-`request_id` 标识单次模型请求，`session_id` 是兼容名称。首次调用 `receive` 或 `respond` 时，传入 `list_sessions` 枚举出的请求 ID。
+### 控制 Claude Code 的工具循环
+
+`p2mcp wrap claude` 使用 Anthropic Messages 原生接口。会话标识优先采用显式请求头；也兼容实测 Claude Code 2.1.334 的 `metadata.user_id` JSON 封装，只提取有效的 `session_id` UUID，不将普通 user/account 标识当作会话。缺少可靠会话标识时仍返回完整视图，不创建 cursor。首次 `receive` 保留工具定义和 `cursor`；工具名称、参数及权限以当前 Claude Code 请求为准。
+
+为 Claude Code 的每个工具调用独立生成 UUID ID，并在整个会话中保持唯一，例如 `call_p2mcp_` 加上新生成的 `uuid.uuid4().hex`。不要在先前的 ID 后追加后缀来派生新 ID。下面的 ID 仅作示例，实际调用时应重新生成。一次 `respond` 可以先提供进度文本，再给出多个互相独立的工具调用：
+
+```json
+{
+  "session_hash": "QkUjpfUTjLg",
+  "text": "先检查当前目录和仓库状态。",
+  "tool_calls": [
+    {"id":"call_p2mcp_9e26850020fb40899a21fbee64789900","name":"Bash","arguments":{"command":"pwd","description":"Read the working directory"}},
+    {"id":"call_p2mcp_a3cd6bdff149405892cb4d2d7c4f0afc","name":"Bash","arguments":{"command":"git status --short","description":"Read repository status"}}
+  ]
+}
+```
+
+p2mcp 保留每个调用的 `id`、`name` 和对象参数，生成按顺序排列的 `text`/`tool_use` 内容，并以 `stop_reason: "tool_use"` 交回工具执行。流式回复包含完整的 `message_start`、内容块事件、`input_json_delta`、`message_delta` 和 `message_stop`。这些字段遵循 [Anthropic 工具循环](https://platform.claude.com/docs/en/agents-and-tools/tool-use/how-tool-use-works)和[流式协议](https://platform.claude.com/docs/en/build-with-claude/streaming)。
+
+Claude Code 执行后，再次读取同一会话的新请求，用 `tool_use_id` 逐项核对用户消息中的 `tool_result`，包括 `is_error`。每轮使用新的请求标识，沿用 `cursor` 省略未变的历史、系统提示和工具定义；完整重读仍可省略 `cursor` 并传 `include_tools: true`。任务完成后发送仅含 `text` 的回复，结束原生一轮。快捷回复不生成计费统计，Anthropic 必需的 usage 字段保持零值；要携带真实 usage 或其他原生块，可使用完整原生响应。
+
+只验证 Claude Code 的实际工具闭环：
+
+```sh
+python3 tests/harnesses.py target/debug/p2mcp --harnesses claude
+```
+
+若命令管理器的 shim 在临时 XDG 目录中尝试重新安装程序，先在原环境中定位已经安装的 Claude 可执行文件，再给测试增加 `--claude-bin /absolute/path/to/claude`。此选项只修改临时测试配置中的 `program`，版本检查和实际启动使用同一文件。
+
+该测试通过已安装的 Claude CLI 运行两个独立 Bash 命令，检查进度文本、工具结果 ID、partial stream 事件、cursor 增量体积和退出码；所有回复由本地 MCP 测试端提供。CLI 使用临时配置，测试同时检查配置文件没有被包装器改写。
+
+默认 `--claude-tool-mode parallel` 在同一原生回复中发出两个工具，严格要求下一次 API 请求包含两个成功结果。串行模式将两个工具分成两次完整的原生往返：
+
+```sh
+python3 tests/harnesses.py target/debug/p2mcp --harnesses claude --claude-tool-mode serial
+```
+
+Claude Code 2.1.334 已通过这两种实际 CLI 测试：并行模式在一轮中完成两个 Bash 工具，串行模式在两轮中完成同样的两个工具；每次都检查原生 API 的匹配结果、`is_error`、进度文本和流事件，最终回复显示且进程退出码为 0。并行模式观察到 18 个 partial events，串行模式为 24 个。使用独立 UUID ID 的一次测试中，完整与增量 `receive` 的 JSON UTF-8 字节数如下；这些数值描述该请求的传输体积，不是模型 token、耗时或计费统计。
+
+| 测试模式 | `history_offset` | 完整 `receive` 字节数 | 增量 `receive` 字节数 |
+| --- | ---: | ---: | ---: |
+| 并行，两工具一轮 | 2 | 15,502 | 2,229 |
+| 串行，第一轮 | 2 | 15,087 | 1,814 |
+| 串行，第二轮 | 4 | 15,650 | 1,822 |
+
+工具 ID 的独立性是这次客户端测试中的兼容性边界。此前将第二个 ID 写成第一个 ID 加 `_2` 时，两个 Bash 都实际完成，但 Claude Code 2.1.334 在下一次 API 请求中把第二个结果换成 `[Tool result missing due to internal error]`，并行和串行都出现过；只将第二个 ID 改为独立、等长的 UUID 后，两种模式均通过。p2mcp 保留调用方提供的完整 ID，不做改写；测试也始终要求真实 API 工具反馈成功。
+
+排查客户端聚合问题时可加 `--claude-debug-log`，日志只写入临时隔离目录，失败时仅打印固定诊断标签、消息角色及测试工具 ID，不输出原始调试日志。
+
+`request_id` 标识单次模型请求，`session_id` 是兼容名称。按单次请求调用 `receive` 或 `respond` 时，传入 `list_sessions` 枚举出的请求 ID；沿用已确认的稳定会话时，`receive` 也可直接使用 `conversation_id`。
 
 ```json
 {"request_id":"89b13d6e-a71f-4e58-a1ba-bda7268d35de"}
@@ -333,6 +395,8 @@ Codex 执行后会发出下一次模型请求。再次筛选同一会话的活�
 `include_tools` 省略时跟随 cursor 自动去重，设为 `true` 时强制返回工具定义，设为 `false` 时省略工具定义并从新 cursor 的已知字段中移除。没有可识别的会话 ID 时始终返回完整视图，`cursor` 为 `null`。
 
 如果调用方保留了上一轮完整上下文，可在下次 `receive` 传回返回的 `cursor`。p2mcp 校验会话、协议及整段历史前缀后，返回 `view: "delta"`、`history_offset` 和新增消息。只有 `omitted_fields` 列出的字段沿用旧值；其他字段以本次请求为准。工具或指令发生变化时会重新发送；历史被压缩、改写、换会话或 cursor 无效时回退到 `view: "full"` 并给出 `reset_reason`。调用方自身丢失上下文后应省略 cursor，重新读取完整请求。活跃期间也可用同一 `session_hash`、省略 cursor 并传 `include_tools: true` 补读完整工具定义。
+
+Anthropic 历史指纹只忽略 `messages[].content[]` 内容块自身的 `cache_control` 缓存提示，因此 Claude Code 将缓存断点移至新消息时仍可继续增量读取。文本、工具 ID、参数、结果和错误状态仍参与校验，工具参数及嵌套数据内的同名字段也保留。完整读取返回原始请求；需要当前缓存断点的精确位置时，应省略 `cursor` 重读。缓存提示用途见 [Anthropic prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)。
 
 `conversation_id` 用来关联同一会话的多次请求。p2mcp 优先读取 `X-P2MCP-Conversation-Id`，然后读取 Codex 的 `thread-id`、`session-id`，并兼容旧的 `session_id` 和 Claude Code 会话头。缺少有效请求头时，再读取 `client_metadata` 中的 `thread_id`、`session_id` 或字符串化的 `x-codex-turn-metadata`。无效或超过 256 字节的标识会被跳过。同一会话的不同模型请求仍有独立的 `request_id`。
 

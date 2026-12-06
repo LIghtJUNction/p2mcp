@@ -62,6 +62,9 @@ def start_mcp(send):
     send(rpc("notifications/initialized", request_id=None))
     tools = send(rpc("tools/list"))["result"]["tools"]
     assert {tool["name"] for tool in tools} == {"list_models", "list_sessions", "receive", "respond"}
+    schemas = {tool["name"]: tool["inputSchema"] for tool in tools}
+    assert "conversation_id" in schemas["receive"]["properties"]
+    assert "conversation_id" not in schemas["respond"]["properties"]
 
 
 def wait_for(check, timeout=15):
@@ -221,10 +224,14 @@ protocol = "openai_chat"
 
                     verify_request_views(pool, codex_port, codex_auth, sessions, tool)
                     verify_conversations(pool, codex_port, codex_auth, sessions, tool)
+                    verify_conversation_receive(pool, codex_port, codex_auth, sessions, tool)
                     verify_workspaces(pool, codex_port, codex_auth, sessions, tool)
                     verify_cursor_views(pool, codex_port, chat_port, codex_auth, sessions, tool)
                     verify_compact_replies(pool, codex_port, chat_port, codex_auth, sessions, tool)
                     verify_codex_control(pool, codex_port, codex_auth, sessions, tool)
+                    verify_claude_control(pool, cc_port, codex_auth, sessions, tool)
+                    verify_claude_session_metadata(pool, cc_port, codex_auth, sessions, tool)
+                    verify_claude_cache_hints(pool, cc_port, codex_auth, sessions, tool)
 
                     first = pool.submit(request, chat_port, "/v1/chat/completions", {
                         "model": "p2mcp-chat", "messages": [{"role": "user", "content": "first"}],
@@ -492,8 +499,9 @@ def verify_compact_replies(pool, port, chat_port, auth, sessions, tool):
                 tool("respond", {**target, "tool_calls": [
                     {"id": "custom", "name": "raw", "type": "custom", "input": "hello"},
                 ]}, error="require OpenAI Responses")
-                tool("respond", {**target, "tool_calls": calls, "text": "progress"},
-                     error="requires OpenAI Responses")
+                if model == "p2mcp-chat":
+                    tool("respond", {**target, "tool_calls": calls, "text": "progress"},
+                         error="requires OpenAI Responses")
             tool("respond", {**target, "tool_calls": calls})
             status, body = pending.result()
             assert status == 200, (status, body)
@@ -632,6 +640,253 @@ def verify_codex_control(pool, port, auth, sessions, tool):
             assert status == 200 and "P2MCP_CONTROL_DONE" in body, (status, body)
 
 
+def accumulate_anthropic(body):
+    """Independent Messages SSE consumer: validate boundaries and reconstruct blocks."""
+    response = None
+    current = None
+    input_json = ""
+    ended = False
+    stopped = False
+    for raw in body.split("\n\n"):
+        if not raw.strip():
+            continue
+        event = next((line[7:] for line in raw.splitlines() if line.startswith("event: ")), None)
+        data = [line[6:] for line in raw.splitlines() if line.startswith("data: ")]
+        if not data:
+            continue  # HTTP heartbeat comment
+        frame = json.loads("\n".join(data))
+        assert frame["type"] == event and not stopped, frame
+        kind = frame["type"]
+        if kind == "message_start":
+            assert response is None and frame["message"]["content"] == []
+            response = frame["message"]
+            assert response["stop_reason"] is None
+        elif kind == "content_block_start":
+            assert response is not None and current is None and not ended
+            assert frame["index"] == len(response["content"]), frame
+            current = frame["index"]
+            block = frame["content_block"]
+            assert block["type"] in ("text", "tool_use"), block
+            assert block["text"] == "" if block["type"] == "text" else block["input"] == {}
+            response["content"].append(block)
+            input_json = ""
+        elif kind == "content_block_delta":
+            assert current is not None and frame["index"] == current
+            block = response["content"][current]
+            delta = frame["delta"]
+            if block["type"] == "text":
+                assert delta["type"] == "text_delta"
+                block["text"] += delta["text"]
+            else:
+                assert delta["type"] == "input_json_delta"
+                input_json += delta["partial_json"]
+        elif kind == "content_block_stop":
+            assert current is not None and frame["index"] == current
+            block = response["content"][current]
+            if block["type"] == "tool_use":
+                block["input"] = json.loads(input_json)
+                assert isinstance(block["input"], dict)
+            current = None
+        elif kind == "message_delta":
+            assert response is not None and current is None and not ended
+            response.update(frame["delta"])
+            response["usage"].update(frame.get("usage", {}))
+            ended = True
+        elif kind == "message_stop":
+            assert ended and current is None
+            stopped = True
+        else:
+            assert kind == "ping", frame
+    assert stopped and response is not None, body[-2000:]
+    return response
+
+
+def verify_claude_control(pool, port, auth, sessions, tool):
+    # Native Messages protocol: text precedes parallel tool_use blocks; the CLI
+    # later returns tool_result objects with those exact IDs in a user message.
+    model = "p2mcp-cc"
+    calls = [
+        {"id": "toolu_first", "name": "Bash", "arguments": {
+            "command": 'printf \'%s\\n\' \'中文 "quoted" \\\\ path\'',
+            "nested": {"values": [True, None, 18446744073709551615]},
+        }},
+        {"id": "toolu_second", "name": "Read", "arguments": {}},
+    ]
+    definitions = [{"name": call["name"], "description": "native fixture " * 64,
+                    "input_schema": {"type": "object", "properties": {}}} for call in calls]
+    for streaming in (False, True):
+        for text in (None, "", '检查 "quoted" \\\\ 与中文\n然后执行两项。'):
+            payload = {
+                "model": model, "stream": streaming, "max_tokens": 1024,
+                "system": [{"type": "text", "text": "retained instructions " * 64,
+                            "cache_control": {"type": "ephemeral"}}],
+                "messages": [{"role": "user", "content": "exercise native Claude control"}],
+                "tools": definitions, "tool_choice": {"type": "auto"},
+                "metadata": {"user_id": "opaque-account-user"},
+            }
+            headers = {**auth, "X-Claude-Code-Session-Id": "claude-control-session"}
+            pending = pool.submit(request, port, "/claude/v1/messages?beta=true", payload, headers)
+            active = wait_for(lambda: sessions(model))[0]
+            first = tool("receive", {"request_id": active["request_id"], "include_tools": True})
+            assert first["requests"][0]["request"] == payload and first["cursor"]
+            target = {"session_hash": first["session_hash"]}
+            if streaming and text is None:
+                # Valid MCP input can expand again when JSON is embedded in SSE.
+                huge = [{**call, "arguments": {"text": "\\" * 600000}} for call in calls]
+                tool("respond", {**target, "tool_calls": huge}, error="streaming reply exceeds byte limit")
+                assert any(item["request_id"] == active["request_id"] for item in sessions(model))
+            reply = {**target, "tool_calls": calls}
+            if text is not None:
+                reply["text"] = text
+            assert tool("respond", reply)["delivered"]
+            status, body = pending.result()
+            assert status == 200, (status, body[:2000])
+            response = accumulate_anthropic(body) if streaming else json.loads(body)
+            assert response["type"] == "message" and response["role"] == "assistant"
+            assert response["model"] == model and response["id"].startswith("msg_")
+            assert response["stop_reason"] == "tool_use" and response["stop_sequence"] is None
+            expected = [{"type": "text", "text": text}] if text is not None else []
+            expected += [{"type": "tool_use", "id": call["id"], "name": call["name"],
+                          "input": call["arguments"]} for call in calls]
+            assert response["content"] == expected, response
+            results = [{"type": "tool_result", "tool_use_id": calls[0]["id"],
+                        "content": [{"type": "text", "text": "first result"}]},
+                       {"type": "tool_result", "tool_use_id": calls[1]["id"],
+                        "is_error": True, "content": "fixture tool failure"}]
+            followup = {**payload, "messages": payload["messages"] +
+                        [{"role": "assistant", "content": expected},
+                         {"role": "user", "content": results}]}
+            pending = pool.submit(request, port, "/claude/v1/messages", followup, headers)
+            active = wait_for(lambda: sessions(model))[0]
+            viewed = tool("receive", {"request_id": active["request_id"], "cursor": first["cursor"]})
+            assert viewed["view"] == "delta" and viewed["history_offset"] == 1, viewed
+            assert {"tools", "system"}.issubset(viewed["omitted_fields"])
+            assert viewed["requests"][0]["request"]["messages"] == followup["messages"][1:]
+            assert viewed["requests"][0]["request"]["metadata"] == payload["metadata"]
+            full = tool("receive", {"request_id": active["request_id"], "include_tools": True})
+            assert full["requests"][0]["request"] == followup
+            tool("respond", {"session_hash": viewed["session_hash"], "text": "P2MCP_CLAUDE_DONE"})
+            status, body = pending.result()
+            assert status == 200
+            final = accumulate_anthropic(body) if streaming else json.loads(body)
+            assert final["stop_reason"] == "end_turn" and final["content"] == [
+                {"type": "text", "text": "P2MCP_CLAUDE_DONE"}], final
+    print("Anthropic text, parallel tools, native feedback and cursor views: PASS")
+
+
+def verify_claude_session_metadata(pool, port, auth, sessions, tool):
+    # Identical account, device, model and history must not merge two CLI sessions.
+    first_id = "5f4e6a7b-42c3-4c5e-8f9a-0123456789ab"
+    second_id = "6f4e6a7b-42c3-4c5e-8f9a-0123456789ab"
+    base = {
+        "model": "p2mcp-cc", "max_tokens": 1024,
+        "messages": [{"role": "user", "content": "identical session prefix"}],
+        "system": "retained Claude instructions",
+        "tools": [{"name": "Bash", "input_schema": {"type": "object", "properties": {}}}],
+    }
+
+    def envelope(session_id):
+        return json.dumps({"device_id": "same-device", "account_uuid": "same-account",
+                           "session_id": session_id})
+
+    def exchange(body, cursor=None, extra_headers=None):
+        pending = pool.submit(request, port, "/claude/v1/messages", body, {**auth, **(extra_headers or {})})
+        active = wait_for(lambda: sessions("p2mcp-cc"))[0]
+        viewed = tool("receive", {"request_id": active["request_id"],
+                                 **({"cursor": cursor} if cursor else {})})
+        full = tool("receive", {"request_id": active["request_id"], "include_tools": True})
+        assert full["requests"][0]["request"] == body
+        tool("respond", {"session_hash": viewed["session_hash"], "text": "metadata OK"})
+        assert pending.result()[0] == 200
+        return viewed
+
+    original = {**base, "metadata": {"user_id": envelope(first_id)}}
+    first = exchange(original)
+    assert first["cursor"] and first["requests"][0]["conversation_id"] == first_id
+    appended = {**original, "messages": base["messages"] + [
+        {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_native",
+                                          "name": "Bash", "input": {"command": "pwd"}}]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_native",
+                                     "content": "fixture result"}]},
+    ]}
+    same = exchange(appended, first["cursor"])
+    assert same["view"] == "delta" and same["history_offset"] == 1, same
+    assert same["requests"][0]["request"]["messages"] == appended["messages"][1:]
+    assert {"tools", "system"}.issubset(same["omitted_fields"])
+
+    # Different session UUID, while every history byte and account/device matches.
+    foreign = exchange({**appended, "metadata": {"user_id": envelope(second_id)}}, same["cursor"])
+    assert foreign["view"] == "full" and foreign["reset_reason"] == "conversation_changed", foreign
+    assert foreign["requests"][0]["conversation_id"] == second_id
+
+    rewrite = {**appended, "messages": [{"role": "user", "content": "rewritten prefix"}] + appended["messages"][1:]}
+    changed = exchange(rewrite, same["cursor"])
+    assert changed["view"] == "full" and changed["reset_reason"] == "history_changed", changed
+
+    for user_id in ("same-account", json.dumps({"account_uuid": "same-account"})):
+        missing = exchange({**appended, "metadata": {"user_id": user_id}}, same["cursor"])
+        assert missing["cursor"] is None and missing["reset_reason"] == "missing_conversation", missing
+
+    override = exchange(original, None, {"X-P2MCP-Conversation-Id": "explicit-session"})
+    assert override["requests"][0]["conversation_id"] == "explicit-session"
+    print("Claude native metadata fallback and strict cross-session cursor isolation: PASS")
+
+
+def verify_claude_cache_hints(pool, port, auth, sessions, tool):
+    def exchange(body, cursor=None):
+        pending = pool.submit(request, port, "/claude/v1/messages", body,
+                              {**auth, "X-Claude-Code-Session-Id": "cache-hint-session"})
+        active = wait_for(lambda: sessions("p2mcp-cc"))[0]
+        viewed = tool("receive", {"request_id": active["request_id"],
+                                 **({"cursor": cursor} if cursor else {})})
+        # Cursor comparison must never rewrite the full native request.
+        full = tool("receive", {"request_id": active["request_id"], "include_tools": True})
+        assert full["requests"][0]["request"] == body
+        tool("respond", {"session_hash": viewed["session_hash"], "text": "cache hint OK"})
+        assert pending.result()[0] == 200
+        return viewed
+
+    original = {
+        "model": "p2mcp-cc", "max_tokens": 1024,
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": "stable native prompt"},
+            {"type": "text", "text": "run the command", "cache_control": {"type": "ephemeral"}},
+        ]}],
+    }
+    first = exchange(original)
+    appended = json.loads(json.dumps(original))
+    del appended["messages"][0]["content"][1]["cache_control"]
+    appended["messages"] += [
+        {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_cache",
+            "name": "Bash", "input": {"command": "printf result", "cache_control": "application data"}}]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_cache",
+            "is_error": False, "content": [{"type": "text", "text": "result",
+                                           "cache_control": "nested application data"}],
+            "cache_control": {"type": "ephemeral"}}]},
+    ]
+    moved = exchange(appended, first["cursor"])
+    assert moved["view"] == "delta" and moved["history_offset"] == 1, moved
+    assert moved["requests"][0]["request"]["messages"] == appended["messages"][1:]
+
+    ttl_changed = json.loads(json.dumps(appended))
+    ttl_changed["messages"][2]["content"][0]["cache_control"]["ttl"] = "1h"
+    hints_only = exchange(ttl_changed, moved["cursor"])
+    assert hints_only["view"] == "delta" and hints_only["history_offset"] == 3, hints_only
+    assert hints_only["requests"][0]["request"]["messages"] == []
+
+    for index, field, value in [
+        (0, "text", "rewritten prompt"),
+        (1, "input", {"command": "printf result", "cache_control": "changed application data"}),
+        (2, "content", [{"type": "text", "text": "result", "cache_control": "changed nested data"}]),
+        (2, "is_error", True),
+    ]:
+        changed = json.loads(json.dumps(appended))
+        changed["messages"][index]["content"][0][field] = value
+        reset = exchange(changed, moved["cursor"])
+        assert reset["view"] == "full" and reset["reset_reason"] == "history_changed", reset
+    print("Claude cache hint migration, full-read fidelity and semantic history resets: PASS")
+
+
 def verify_workspaces(pool, port, auth, sessions, tool):
     model = "GPT-6.2-Astra-Pro"
     path = "/codex/v1/responses"
@@ -729,6 +984,78 @@ def verify_workspaces(pool, port, auth, sessions, tool):
         assert pending.result()[0] == 200
     print("workspace filtering, parallel routing and cursor isolation: PASS")
 
+
+
+def verify_conversation_receive(pool, port, auth, sessions, tool):
+    model, alternate = "GPT-6.2-Astra-Pro", "p2mcp-codex-alt"
+    history = [{"role": "user", "content": "first stable conversation turn"}]
+    definitions = [{"type": "function", "name": "inspect", "parameters": {"type": "object"}}]
+
+    def submit(conversation, *, selected_model=model, items=history):
+        return pool.submit(request, port, "/codex/v1/responses", {
+            "model": selected_model, "input": items, "tools": definitions,
+        }, {**auth, "thread-id": conversation})
+
+    first, other = submit("receive-a"), submit("receive-b")
+    active = wait_for(lambda: (rows if len(rows := sessions(model)) == 2 else None))
+    ids = {row["conversation_id"]: row["request_id"] for row in active}
+    tool("receive", {"conversation_id": "missing-receive-thread"}, error="no active harness request")
+    tool("receive", {"conversation_id": "receive-b", "request_id": ids["receive-a"]},
+         error="does not belong to conversation")
+    tool("receive", {"conversation_id": "receive-a", "request_id": ids["receive-a"], "model_id": alternate},
+         error="does not belong to model")
+    tool("receive", {"conversation_id": "receive-a", "request_id": ids["receive-a"], "session_id": ids["receive-a"]},
+         error="provide only one")
+    assert all(row["buffered"] for row in tool("list_sessions", {"model_id": model})["sessions"])
+
+    received = tool("receive", {"conversation_id": "receive-a"})
+    assert received["requests"][0]["request_id"] == ids["receive-a"]
+    assert received["requests"][0]["request"]["input"] == history
+    assert received["requests"][0]["request"]["tools"] == definitions
+    tool("receive", {"conversation_id": "receive-a", "session_hash": received["session_hash"]},
+         error="use session_hash by itself")
+    again = tool("receive", {"conversation_id": "receive-a", "cursor": received["cursor"], "include_tools": False})
+    assert again["view"] == "delta" and again["history_offset"] == 1
+    assert again["requests"][0]["request"]["input"] == []
+    assert again["session_hash"] == received["session_hash"]
+    tool("respond", {"session_hash": received["session_hash"], "text": "conversation A"})
+    assert "conversation A" in first.result()[1]
+    tool("receive", {"conversation_id": "receive-a"}, error="no active harness request")
+    foreign = tool("receive", {"conversation_id": "receive-b", "cursor": received["cursor"]})
+    assert foreign["view"] == "full" and foreign["reset_reason"] == "conversation_changed"
+    assert foreign["requests"][0]["request_id"] == ids["receive-b"]
+    tool("respond", {"session_hash": foreign["session_hash"], "text": "conversation B"})
+    assert "conversation B" in other.result()[1]
+
+    following_history = history + [{"role": "assistant", "content": "conversation A"},
+                                   {"role": "user", "content": "next stable conversation turn"}]
+    following = submit("receive-a", items=following_history)
+    wait_for(lambda: sessions(model))
+    delta = tool("receive", {"conversation_id": "receive-a", "cursor": received["cursor"], "include_tools": False})
+    assert delta["view"] == "delta" and delta["history_offset"] == len(history)
+    assert delta["requests"][0]["request"]["input"] == following_history[len(history):]
+    assert delta["requests"][0]["request_id"] != ids["receive-a"]
+    assert "tools" not in delta["requests"][0]["request"]
+    assert delta["requests"][0]["tools_count"] == len(definitions)
+    tool("respond", {"request_id": delta["requests"][0]["request_id"], "text": "next turn"})
+    assert "next turn" in following.result()[1]
+
+    same_model, changed_model = submit("receive-shared"), submit("receive-shared", selected_model=alternate)
+    wait_for(lambda: sessions(model) and sessions(alternate))
+    tool("receive", {"conversation_id": "receive-shared"}, error="multiple active harness requests")
+    listed = tool("list_sessions", {"conversation_id": "receive-shared"})["sessions"]
+    assert len(listed) == 2 and all(row["buffered"] for row in listed)
+    selected = tool("receive", {"conversation_id": "receive-shared", "model_id": model})
+    assert selected["requests"][0]["model_id"] == model
+    # An already received active request still participates in ambiguity checks.
+    tool("receive", {"conversation_id": "receive-shared"}, error="multiple active harness requests")
+    alternative_id = next(row["request_id"] for row in listed if row["model_id"] == alternate)
+    narrowed = tool("receive", {"conversation_id": "receive-shared", "model_id": alternate,
+                                "session_id": alternative_id})
+    assert narrowed["requests"][0]["model_id"] == alternate
+    for response, pending in ((selected, same_model), (narrowed, changed_model)):
+        tool("respond", {"session_hash": response["session_hash"], "text": "model isolated"})
+        assert "model isolated" in pending.result()[1]
 
 
 def verify_conversations(pool, port, auth, sessions, tool):

@@ -34,6 +34,9 @@ pub(crate) struct Mcp {
 struct RequestArgs {
     /// Optional model ID assertion for a request.
     model_id: Option<String>,
+    /// Select the unique active request in this harness conversation, or assert a request's conversation.
+    /// May combine with model_id and request_id/session_id; not with session_hash.
+    conversation_id: Option<String>,
     /// Request UUID from list_sessions.
     #[schemars(with = "Option<String>")]
     request_id: Option<Uuid>,
@@ -76,10 +79,11 @@ struct ReplyArgs {
     session_id: Option<Uuid>,
     /// Short ID returned by an earlier receive or respond. Use by itself.
     session_hash: Option<String>,
-    /// Assistant text. With tool_calls, OpenAI Responses emits it as commentary before the calls.
+    /// Assistant text. With tool_calls, Anthropic emits a text block first;
+    /// OpenAI Responses emits commentary before the calls.
     text: Option<String>,
     /// Tool calls with id/name and function arguments, or type=custom and raw input.
-    /// OpenAI Responses also preserves namespace and accepts accompanying text.
+    /// Anthropic and OpenAI Responses accept accompanying text. Responses also preserves namespace.
     tool_calls: Option<Vec<ToolCall>>,
     /// Complete native JSON response for a non-streaming request.
     response_json: Option<serde_json::Map<String, Value>>,
@@ -121,17 +125,33 @@ impl Mcp {
     }
 
     #[tool(
-        description = "Read a request, or reread it while active. Reuse cursor to omit unchanged context; omit cursor for the full request."
+        description = "Read a request by request_id/session_hash, or select the unique active request by conversation_id. Reuse cursor to omit unchanged context; omit cursor for the full request."
     )]
     fn receive(&self, Parameters(args): Parameters<RequestArgs>) -> CallToolResult {
         tool_result((|| {
-            let (model_id, session_id) = self.target(
-                args.model_id,
-                args.request_id,
-                args.session_id,
-                args.session_hash,
-            )?;
-            let request = self.bridge.receive(&model_id, session_id)?;
+            let request = if let Some(conversation_id) = args.conversation_id.as_deref() {
+                if args.session_hash.is_some() {
+                    bail!("use session_hash by itself; do not combine it with conversation_id");
+                }
+                let request_id = match (args.request_id, args.session_id) {
+                    (Some(id), None) | (None, Some(id)) => Some(id),
+                    (None, None) => None,
+                    _ => bail!("provide only one of request_id and its legacy alias session_id"),
+                };
+                self.bridge.receive_conversation(
+                    args.model_id.as_deref(),
+                    conversation_id,
+                    request_id,
+                )?
+            } else {
+                let (model_id, session_id) = self.target(
+                    args.model_id,
+                    args.request_id,
+                    args.session_id,
+                    args.session_hash,
+                )?;
+                self.bridge.receive(&model_id, session_id)?
+            };
             let session_hash = self.bridge.bind_hash(&request.session);
             let mut result = view::receive(&request, args.cursor.as_deref(), args.include_tools)?;
             result["session_hash"] = json!(session_hash);
@@ -192,7 +212,7 @@ impl Mcp {
 impl ServerHandler for Mcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_instructions("Use list_models to discover harnesses, list_sessions to find active and buffered requests, then use request_id once. Reuse the returned session_hash by itself for later calls on that request.")
+            .with_instructions("Use list_models to discover harnesses and list_sessions to find conversations or buffered requests. Receive by conversation_id to select its unique active request across turns; multiple matches require model_id or request_id. Respond with the returned request_id or session_hash, never conversation_id. Reuse session_hash by itself for later calls on that request.")
     }
 }
 
@@ -227,5 +247,29 @@ fn tool_result(result: anyhow::Result<Value>) -> CallToolResult {
     match result {
         Ok(value) => CallToolResult::structured(value),
         Err(error) => CallToolResult::error(vec![ContentBlock::text(error.to_string())]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conversation_selector_is_receive_only_and_unknown_fields_stay_rejected() {
+        let args: RequestArgs =
+            serde_json::from_value(json!({"conversation_id": "thread"})).unwrap();
+        assert_eq!(args.conversation_id.as_deref(), Some("thread"));
+        assert!(
+            serde_json::from_value::<ReplyArgs>(json!({
+                "conversation_id": "thread", "text": "not a request-specific reply",
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<RequestArgs>(json!({
+                "conversation_id": "thread", "conversation": "unknown alias",
+            }))
+            .is_err()
+        );
     }
 }
