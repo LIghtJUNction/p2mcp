@@ -119,6 +119,10 @@ p2mcp wrap codex import <旧会话-ID>
 
 `import` 是示例 Codex 配置里的 `fork` 别名。Codex 会用旧会话的历史创建一个以 p2mcp 为 provider 的新会话；同一 provider 下继续使用 `resume`。
 
+`p2mcp wrap codex` 启动前会把当前 Responses 入口登记到 Codex 的 `[model_providers.p2mcp]`，让 `codex resume` 能识别这类会话。配置位于 `$CODEX_HOME/config.toml`，默认使用 `~/.codex/config.toml`。入口和认证设置相同时，重复启动不会写入文件。需要认证的入口只保存令牌环境变量名，直接运行 `codex resume` 时也需要提供该环境变量。默认模型和其他 provider 由原配置保留。
+
+如果已运行的 Codex daemon 仍报告找不到 provider，可在支持该选项的 Codex 版本使用 `codex resume <会话-ID> --no-daemon`，以便本次恢复读取磁盘上的配置。
+
 新增 harness 时，在 `[harnesses.NAME]` 配置 `program`、可选 `default_api`，并在 `[harnesses.NAME.adapters.PROTOCOL]` 配置 `args`、`env`、`unset_env` 和可选 `cwd`。包装命令直接启动程序，附加用户传入的参数。配置的 `args` 中可放一个独立的 `{args}` 项，在指定位置插入原生命令参数；后面的默认选项会放在用户的 `--` 终止标记之前，保留其后的字面参数。占位符包括 `{base_url}`、`{origin}`、`{catalog_url}`、`{model_id}`。加 `.toml` 或 `.json` 后缀会分别输出带转义的 TOML 或 JSON 字符串。`{pi_extension}` 指向附带的 pi provider 扩展，`{continue_config}` 指向附带的 Continue 配置模板。`{api_token}` 只用于子进程环境变量。
 
 默认读取 `~/.config/p2mcp/p2mcp.toml`，也支持 `XDG_CONFIG_HOME` 和 `p2mcp --config FILE wrap NAME`。完整的 Codex 启动参数、Claude 环境变量清理和模型目录配置见 [配置示例](p2mcp.example.toml)。

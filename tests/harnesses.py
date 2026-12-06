@@ -231,6 +231,7 @@ def isolated_environment(directory):
         env[f"XDG_{kind}_HOME"] = str(location)
     env.update({"NO_COLOR": "1", "CI": "1", "NO_PROXY": "127.0.0.1,localhost,::1",
                 "no_proxy": "127.0.0.1,localhost,::1",
+                "CODEX_HOME": str(directory / "codex"),
                 "P2MCP_NATIVE_TEST_TOKEN": "local-harness-test"})
     return env
 

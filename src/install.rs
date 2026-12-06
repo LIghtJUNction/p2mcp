@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use axum::http::Uri;
-use toml_edit::{DocumentMut, Item, Table, TableLike, value};
+use toml_edit::{DocumentMut, Item, Table, TableLike, Value, value};
 use uuid::Uuid;
 
 const RESOURCE: &str = "/local/p2mcp";
@@ -27,6 +27,57 @@ pub(crate) fn user_path() -> Result<PathBuf> {
 
 /// Add a local HTTP resource and a host mount without starting either service.
 pub(crate) fn ssmcp(path: &Path, host: &str, url: &str, token_env: Option<&str>) -> Result<bool> {
+    edit(path, |source| updated(source, host, url, token_env))
+}
+
+/// Register the wrapped Codex provider for later session resumes.
+pub(crate) fn codex(
+    path: &Path,
+    base_url: &str,
+    catalog_url: Option<&str>,
+    token_env: Option<&str>,
+) -> Result<bool> {
+    edit(path, |source| {
+        let mut document = source
+            .parse::<DocumentMut>()
+            .context("parsing Codex configuration")?;
+        let providers = table(document.as_table_mut(), "model_providers")?;
+        let provider = table(providers, "p2mcp")?;
+        let mut changed = false;
+        for (key, desired) in [
+            ("name", Some(Value::from("p2mcp"))),
+            ("base_url", Some(Value::from(base_url))),
+            ("model_catalog_url", catalog_url.map(Value::from)),
+            ("wire_api", Some(Value::from("responses"))),
+            ("requires_openai_auth", Some(Value::from(false))),
+            ("supports_websockets", Some(Value::from(false))),
+            ("env_key", token_env.map(Value::from)),
+        ] {
+            let Some(mut desired) = desired else {
+                changed |= provider.remove(key).is_some();
+                continue;
+            };
+            if let Some(current) = provider.get(key).and_then(Item::as_value) {
+                if current.as_str() == desired.as_str() && current.as_bool() == desired.as_bool() {
+                    continue;
+                }
+                *desired.decor_mut() = current.decor().clone();
+            }
+            provider.insert(key, Item::Value(desired));
+            changed = true;
+        }
+        if !changed {
+            return Ok(None);
+        }
+        let contents = document.to_string();
+        let _: toml::Value =
+            toml::from_str(&contents).context("validating Codex configuration edit")?;
+        Ok(Some(contents))
+    })
+    .with_context(|| format!("registering Codex provider in {}", path.display()))
+}
+
+fn edit(path: &Path, update: impl FnOnce(&str) -> Result<Option<String>>) -> Result<bool> {
     let resolved;
     let path = if path.is_symlink() {
         resolved = path
@@ -37,17 +88,10 @@ pub(crate) fn ssmcp(path: &Path, host: &str, url: &str, token_env: Option<&str>)
         path
     };
     let original = read(path)?;
-    let Some(contents) = updated(
-        original.as_deref().unwrap_or_default(),
-        host,
-        url,
-        token_env,
-    )?
-    else {
+    let Some(contents) = update(original.as_deref().unwrap_or_default())? else {
         return Ok(false);
     };
-    save(path, original.as_deref(), &contents)?;
-    Ok(true)
+    save(path, original.as_deref(), &contents)
 }
 
 fn updated(source: &str, host: &str, url: &str, token_env: Option<&str>) -> Result<Option<String>> {
@@ -169,7 +213,7 @@ fn table<'a>(parent: &'a mut dyn TableLike, name: &str) -> Result<&'a mut dyn Ta
         .get_mut(name)
         .expect("table entry exists")
         .as_table_like_mut()
-        .with_context(|| format!("SSMCP {name:?} must be a TOML table"))
+        .with_context(|| format!("{name:?} must be a TOML table"))
 }
 
 fn canonical_mount(path: &str) -> &str {
@@ -313,12 +357,18 @@ fn read(path: &Path) -> Result<Option<String>> {
         .with_context(|| format!("reading {}", path.display()))?;
     ensure!(
         source.len() as u64 <= MAX_CONFIG_BYTES,
-        "SSMCP configuration exceeds 1 MiB"
+        "{} exceeds 1 MiB",
+        path.display()
     );
     Ok(Some(source))
 }
 
-fn save(path: &Path, original: Option<&str>, contents: &str) -> Result<()> {
+fn save(path: &Path, original: Option<&str>, contents: &str) -> Result<bool> {
+    ensure!(
+        contents.len() as u64 <= MAX_CONFIG_BYTES,
+        "{} exceeds 1 MiB",
+        path.display()
+    );
     let directory = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -332,10 +382,16 @@ fn save(path: &Path, original: Option<&str>, contents: &str) -> Result<()> {
         lock_options.mode(0o600);
     }
     let lock = lock_options.open(path.with_extension("toml.lock"))?;
-    lock.lock().context("locking SSMCP configuration")?;
+    lock.lock()
+        .with_context(|| format!("locking {}", path.display()))?;
+    let current = read(path)?;
+    if current.as_deref() == Some(contents) {
+        return Ok(false);
+    }
     ensure!(
-        read(path)?.as_deref() == original,
-        "SSMCP configuration changed while installing; run the command again"
+        current.as_deref() == original,
+        "{} changed while configuring; run the command again",
+        path.display()
     );
     let permissions = if original.is_some() {
         Some(fs::metadata(path)?.permissions())
@@ -364,7 +420,8 @@ fn save(path: &Path, original: Option<&str>, contents: &str) -> Result<()> {
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
     }
-    result.with_context(|| format!("saving {}", path.display()))
+    result.with_context(|| format!("saving {}", path.display()))?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -380,6 +437,50 @@ mod tests {
 
     fn parse(source: &str) -> toml::Value {
         toml::from_str(source).unwrap()
+    }
+
+    #[test]
+    fn codex_refreshes_only_provider_fields_and_references_token_by_name() {
+        let directory = Directory::new();
+        let path = directory.0.join("nested/config.toml");
+        let catalog = "http://127.0.0.1:7330/bridge/v1/codex/models";
+        assert!(
+            codex(
+                &path,
+                "http://127.0.0.1:7330/bridge/v1",
+                Some(catalog),
+                Some("MY_TOKEN")
+            )
+            .unwrap()
+        );
+        let mut source = fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            parse(&source)["model_providers"]["p2mcp"]["env_key"].as_str(),
+            Some("MY_TOKEN")
+        );
+        source.push_str("request_max_retries = 2 # keep this setting\n");
+        fs::write(&path, source).unwrap();
+        let refreshed_url = "http://127.0.0.1:7440/v1";
+        assert!(codex(&path, refreshed_url, None, None).unwrap());
+        let source = fs::read_to_string(&path).unwrap();
+        let config = parse(&source);
+        let provider = &config["model_providers"]["p2mcp"];
+        assert_eq!(provider["base_url"].as_str(), Some(refreshed_url));
+        assert!(provider.get("env_key").is_none());
+        assert!(provider.get("model_catalog_url").is_none());
+        assert!(source.contains("request_max_retries = 2 # keep this setting"));
+        assert!(!codex(&path, refreshed_url, None, None).unwrap());
+    }
+
+    #[test]
+    fn codex_rejects_invalid_configuration_without_replacing_it() {
+        let directory = Directory::new();
+        let path = directory.0.join("config.toml");
+        for original in ["model_providers = [", "model_providers = { p2mcp = 42 }"] {
+            fs::write(&path, original).unwrap();
+            assert!(codex(&path, URL, None, None).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        }
     }
 
     #[test]

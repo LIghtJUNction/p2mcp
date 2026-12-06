@@ -1,10 +1,17 @@
-use std::{ffi::OsString, net::Ipv6Addr, process::Command};
+use std::{
+    env,
+    ffi::OsString,
+    net::Ipv6Addr,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use anyhow::{Context, Result, bail, ensure};
 use axum::http::uri::Authority;
 
 use crate::{
     config::{Api, Config, Model},
+    install,
     wire::Protocol,
 };
 
@@ -86,6 +93,21 @@ pub(crate) fn run(
         command.args(&forwarded);
     }
 
+    if name == "codex" && api.protocol == Protocol::OpenaiResponses {
+        let base_url = render("{base_url}", model, false)?;
+        let catalog_url = model
+            .catalog_path
+            .as_ref()
+            .map(|_| render("{catalog_url}", model, false))
+            .transpose()?;
+        install::codex(
+            &codex_config_path(&command)?,
+            &base_url,
+            catalog_url.as_deref(),
+            model.token_env.as_deref(),
+        )?;
+    }
+
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -98,6 +120,24 @@ pub(crate) fn run(
             .with_context(|| format!("launching {label}"))?;
         std::process::exit(status.code().unwrap_or(1));
     }
+}
+
+fn codex_config_path(command: &Command) -> Result<PathBuf> {
+    let codex_home = match command.get_envs().find(|(key, _)| *key == "CODEX_HOME") {
+        Some((_, value)) => value.map(PathBuf::from),
+        None => env::var_os("CODEX_HOME").map(PathBuf::from),
+    };
+    let directory = if let Some(path) = codex_home.filter(|path| !path.as_os_str().is_empty()) {
+        command
+            .get_current_dir()
+            .unwrap_or(Path::new("."))
+            .join(path)
+    } else {
+        env::home_dir()
+            .context("could not locate the Codex config directory; set CODEX_HOME")?
+            .join(".codex")
+    };
+    Ok(directory.join("config.toml"))
 }
 
 fn model<'a>(api: &'a Api, explicit: Option<&str>) -> Result<&'a Model> {

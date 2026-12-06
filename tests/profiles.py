@@ -23,6 +23,10 @@ def main(binary, example):
     with tempfile.TemporaryDirectory(prefix="p2mcp-profiles-") as directory:
         root = Path(directory)
         config = root / "p2mcp.toml"
+        codex_config = root / "codex/config.toml"
+        codex_config.parent.mkdir()
+        codex_user_settings = 'model = "user-default" # keep this comment\n[model_providers.other]\nname = "other"\n'
+        codex_config.write_text(codex_user_settings)
         source = original
         for name in names:
             program = profiles["harnesses"][name]["program"]
@@ -42,6 +46,7 @@ def main(binary, example):
             adapter = harness["adapters"][api["protocol"]]
             env_keys = list(adapter.get("env", {})) + adapter.get("unset_env", [])
             env = {**os.environ, "XDG_CACHE_HOME": str(root / "cache"),
+                   "CODEX_HOME": str(codex_config.parent),
                    "P2MCP_PROBE_KEYS": json.dumps(env_keys)}
             for key in adapter.get("unset_env", []):
                 env[key] = "must-be-removed"
@@ -101,6 +106,19 @@ def main(binary, example):
                 assert values["GOOSE_MODEL"] == model
             elif name == "codex":
                 assert any('base_url="http://127.0.0.1:7330/v1"' in arg for arg in captured["args"])
+                contents = codex_config.read_text()
+                settings = tomllib.loads(contents)
+                provider = settings["model_providers"]["p2mcp"]
+                assert provider["base_url"] == "http://127.0.0.1:7330/v1"
+                assert provider["model_catalog_url"] == "http://127.0.0.1:7330/v1/codex/models"
+                assert provider["wire_api"] == "responses"
+                assert "env_key" not in provider
+                assert codex_user_settings in contents
+                modified = codex_config.stat().st_mtime_ns
+                subprocess.run([binary, "--config", str(config), "wrap", name],
+                               capture_output=True, env=env, check=True, timeout=10)
+                assert codex_config.stat().st_mtime_ns == modified
+                assert codex_config.read_text() == contents
             elif name == "claude":
                 assert values["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:7330"
             assert config.read_text() == source
