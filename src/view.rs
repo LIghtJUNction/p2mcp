@@ -4,12 +4,47 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{bridge::Request, wire::Protocol};
+
+pub(crate) const DEFAULT_INSPECTION_BYTES: usize = 16 * 1024;
+const MAX_INSPECTION_BYTES: usize = 64 * 1024;
+
+pub(crate) fn inspect(value: &Value, offset: usize, limit: usize) -> Result<Value> {
+    ensure!(
+        (1..=MAX_INSPECTION_BYTES).contains(&limit),
+        "limit must be between 1 and {MAX_INSPECTION_BYTES} bytes"
+    );
+    let text = serde_json::to_string(value)?;
+    ensure!(
+        offset <= text.len(),
+        "offset exceeds the selected JSON text"
+    );
+    ensure!(
+        text.is_char_boundary(offset),
+        "offset must be a UTF-8 character boundary"
+    );
+    let mut end = offset.saturating_add(limit).min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    ensure!(
+        end > offset || offset == text.len(),
+        "limit is too small for the next UTF-8 character"
+    );
+    Ok(json!({
+        "view": "partial",
+        "cursor": null,
+        "text": &text[offset..end],
+        "offset": offset,
+        "next_offset": (end < text.len()).then_some(end),
+        "total_bytes": text.len(),
+    }))
+}
 
 #[derive(Deserialize, Serialize)]
 struct Cursor {
@@ -171,6 +206,50 @@ pub(crate) fn receive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inspection_pages_preserve_json_and_utf8_boundaries() {
+        let value = json!("中文😀\\\"\n");
+        let expected = serde_json::to_string(&value).unwrap();
+        let mut joined = String::new();
+        let mut offset = 0;
+        loop {
+            let page = inspect(&value, offset, 4).unwrap();
+            let text = page["text"].as_str().unwrap();
+            assert!(text.len() <= 4);
+            assert_eq!(page["view"], "partial");
+            assert!(page["cursor"].is_null());
+            assert_eq!(page["offset"], offset);
+            assert_eq!(page["total_bytes"], expected.len());
+            joined.push_str(text);
+            let Some(next) = page["next_offset"].as_u64() else {
+                break;
+            };
+            assert!(next as usize > offset);
+            offset = next as usize;
+        }
+        assert_eq!(joined, expected);
+        assert_eq!(serde_json::from_str::<Value>(&joined).unwrap(), value);
+        assert!(inspect(&value, 2, 4).is_err());
+        assert!(inspect(&value, 1, 1).is_err());
+        assert!(inspect(&value, expected.len() + 1, 4).is_err());
+        let end = inspect(&value, expected.len(), 4).unwrap();
+        assert_eq!(end["text"], "");
+        assert!(end["next_offset"].is_null());
+    }
+
+    #[test]
+    fn inspection_enforces_default_and_maximum_page_sizes() {
+        let value = json!("x".repeat(2 * MAX_INSPECTION_BYTES));
+        for limit in [DEFAULT_INSPECTION_BYTES, MAX_INSPECTION_BYTES] {
+            let page = inspect(&value, 0, limit).unwrap();
+            assert_eq!(page["text"].as_str().unwrap().len(), limit);
+            assert_eq!(page["next_offset"], limit);
+        }
+        assert!(inspect(&value, 0, 0).is_err());
+        assert!(inspect(&value, 0, MAX_INSPECTION_BYTES + 1).is_err());
+        assert!(inspect(&value, usize::MAX, 4).is_err());
+    }
 
     #[test]
     fn anthropic_cache_breakpoints_do_not_change_history() {

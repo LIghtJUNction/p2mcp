@@ -237,13 +237,14 @@ resume CONTEXT call receive {"request_id":"REQUEST_ID"}
 
 ## MCP 工具
 
-HTTP 和 stdio 提供同样的四个工具。MCP 的 `tools/list` 返回每个工具的说明和 JSON 输入结构。
+HTTP 和 stdio 提供同样的五个工具。MCP 的 `tools/list` 返回每个工具的说明和 JSON 输入结构。
 
 | 工具 | 参数 | 返回 |
 | --- | --- | --- |
 | `list_models` | 无，传 `{}` 即可 | `models`，包含模型 ID、配置状态、协议、缓冲数和活跃请求数 |
 | `list_sessions` | 下表的五个筛选字段，均可省略 | `sessions`，包含请求 ID、协议、流式状态、接收时间及会话与工作区信息 |
 | `receive` | 请求定位参数或 `conversation_id`，可加 `cursor` 和 `include_tools` | `requests` 中的完整或增量请求、`view`、`cursor` 和 `session_hash` |
+| `inspect_request` | 固定请求定位参数，可加 `path`、`offset` 和 `limit` | 分页 JSON 文本、`next_offset`、`total_bytes` 和 `session_hash`，保留未读缓冲 |
 | `respond` | 请求定位参数，再选一种响应形式 | 将响应交给活跃请求，返回 `delivered: true` 和 `session_hash` |
 
 | 工具 | 参数 | 类型 | 用途 |
@@ -253,10 +254,13 @@ HTTP 和 stdio 提供同样的四个工具。MCP 的 `tools/list` 返回每个�
 | `list_sessions` | `workspace` | 字符串 | 精确匹配工作目录或工作区根目录 |
 | `list_sessions` | `active` | 布尔值 | `true` 选仍在等回复的请求，`false` 选已结束但仍有缓冲的请求 |
 | `list_sessions` | `buffered` | 布尔值 | `true` 选未读缓冲，`false` 选已读取且仍活跃的请求 |
-| `receive`、`respond` | `request_id` | UUID 字符串 | `list_sessions` 返回的单次请求 ID |
-| `receive`、`respond` | `session_id` | UUID 字符串 | `request_id` 的兼容名称 |
-| `receive`、`respond` | `session_hash` | 字符串 | 此前返回的 11 字符请求短哈希 |
-| `receive`、`respond` | `model_id` | 字符串 | 可与 UUID 一起传入，用来核对请求所属的模型 |
+| `receive`、`inspect_request`、`respond` | `request_id` | UUID 字符串 | `list_sessions` 返回的单次请求 ID |
+| `receive`、`inspect_request`、`respond` | `session_id` | UUID 字符串 | `request_id` 的兼容名称 |
+| `receive`、`inspect_request`、`respond` | `session_hash` | 字符串 | 此前返回的 11 字符请求短哈希 |
+| `receive`、`inspect_request`、`respond` | `model_id` | 字符串 | 可与 UUID 一起传入，用来核对请求所属的模型 |
+| `inspect_request` | `path` | 字符串 | 原生请求内的 JSON Pointer，默认 `""` 选择整个正文 |
+| `inspect_request` | `offset` | 整数 | 选中值的紧凑 JSON 文本中的 UTF-8 字节偏移，默认 `0` |
+| `inspect_request` | `limit` | 整数 | 每页文本字节上限，默认 `16384`，范围为 `1` 至 `65536` |
 | `receive` | `conversation_id` | 字符串 | 精确选择该会话唯一的活跃请求；可与 `model_id` 筛选或请求 UUID 断言组合，不与 `session_hash` 混用 |
 | `receive` | `cursor` | 字符串 | 可选，沿用前一次响应返回的 cursor 请求增量 |
 | `receive` | `include_tools` | 布尔值 | 可选，`true` 强制返回工具定义，`false` 省略，缺省跟随 cursor 去重 |
@@ -266,6 +270,20 @@ HTTP 和 stdio 提供同样的四个工具。MCP 的 `tools/list` 返回每个�
 | `respond` | `response_sse` | 字符串 | 流式请求的原生完整 SSE 帧。包含协议的终止事件，每帧以空行结束 |
 
 按单次请求定位时，`receive` 和 `respond` 在 `request_id`、`session_id`、`session_hash` 中选一个。使用短哈希时省略 `model_id` 和 `conversation_id`。`receive` 也可以只传 `conversation_id`，选择该会话唯一的活跃请求；`respond` 仍要求单次请求的 UUID 或短哈希。`respond` 选择快捷文本、快捷工具调用或一种完整原生响应。Anthropic Messages 和 OpenAI Responses 的 `text` 可以和 `tool_calls` 一起发送；前者生成工具调用前的 `text` block，后者生成 `commentary`。完整的 `response_json`、`response_sse` 各自独立使用。
+
+### 分页检查大请求
+
+`inspect_request` 可以按路径读取活跃请求，同时保留未读状态。先从 `list_sessions` 取得 `request_id`，再用 JSON Pointer 选择 `/input`、`/messages` 或 `/tools/0` 等路径。省略路径或传空字符串会选择整个原生请求正文。
+
+```json
+{"request_id":"REQUEST_ID","path":"/input","limit":16384}
+```
+
+每页包含 `text`、`offset`、`next_offset`、`total_bytes`、请求标识和可复用的 `session_hash`。后续页沿用同一个请求和路径，将 `next_offset` 作为 `offset`，直到它为 `null`；拼接各页文本后再解析 JSON。默认每页最多 16 KiB 的 UTF-8 文本，最大 64 KiB；外层响应还包含元数据和 JSON 转义。
+
+偏移必须位于 UTF-8 字符边界。路径不存在、偏移超出文本或限额容不下下一个字符时会报错；偏移等于 `total_bytes` 时返回空的最后一页。检查结果使用 `view: "partial"` 和 `cursor: null`，保留未读缓冲，随后仍可 `receive` 或 `respond`。已结束的未读请求仍通过 `receive` 获取。
+
+回复前应读完当前任务需要的指令和对话上下文。工具位于命名空间内时，按具体路径读取定义，沿用其中的工具名称和命名空间。
 
 ### 沿用同一会话读取下一轮
 

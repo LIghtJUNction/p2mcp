@@ -235,13 +235,14 @@ Restarting an SSMCP publisher invalidates its old `context`. Run `exec` again, t
 
 ## MCP tools
 
-HTTP and stdio expose the same four tools. MCP's `tools/list` returns each tool's description and JSON input schema.
+HTTP and stdio expose the same five tools. MCP's `tools/list` returns each tool's description and JSON input schema.
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `list_models` | None. Pass `{}`. | `models` with IDs, configuration status, protocols, and counts for buffered and active requests |
 | `list_sessions` | The five optional filters below | `sessions` with request IDs, protocol, streaming status, receive time, session metadata, and workspace metadata |
 | `receive` | A request selector or `conversation_id`, with optional `cursor` and `include_tools` | Full or incremental `requests`, plus `view`, `cursor`, and `session_hash` |
+| `inspect_request` | A fixed request selector, with optional `path`, `offset`, and `limit` | Bounded JSON text, `next_offset`, `total_bytes`, and `session_hash`; preserves the unread buffer |
 | `respond` | A request selector and one response format | Delivers the response to the active request and returns `delivered: true` and `session_hash` |
 
 | Tool | Argument | Type | Purpose |
@@ -251,10 +252,13 @@ HTTP and stdio expose the same four tools. MCP's `tools/list` returns each tool'
 | `list_sessions` | `workspace` | String | Match the working directory or a workspace root exactly |
 | `list_sessions` | `active` | Boolean | `true` selects requests awaiting a reply. `false` selects ended requests that remain buffered. |
 | `list_sessions` | `buffered` | Boolean | `true` selects unread buffered requests. `false` selects active requests that have been read. |
-| `receive`, `respond` | `request_id` | UUID string | Per-request ID returned by `list_sessions` |
-| `receive`, `respond` | `session_id` | UUID string | Compatibility alias for `request_id` |
-| `receive`, `respond` | `session_hash` | String | Previously returned 11-character request hash |
-| `receive`, `respond` | `model_id` | String | Optional check that the request UUID belongs to the specified model |
+| `receive`, `inspect_request`, `respond` | `request_id` | UUID string | Per-request ID returned by `list_sessions` |
+| `receive`, `inspect_request`, `respond` | `session_id` | UUID string | Compatibility alias for `request_id` |
+| `receive`, `inspect_request`, `respond` | `session_hash` | String | Previously returned 11-character request hash |
+| `receive`, `inspect_request`, `respond` | `model_id` | String | Optional check that the request UUID belongs to the specified model |
+| `inspect_request` | `path` | String | JSON Pointer within the native request; defaults to `""` for the whole body |
+| `inspect_request` | `offset` | Integer | UTF-8 byte offset in that value's compact JSON; defaults to `0` |
+| `inspect_request` | `limit` | Integer | Maximum page text bytes; defaults to `16384`, accepts `1` through `65536` |
 | `receive` | `conversation_id` | String | Select the session's sole active request. May be combined with `model_id` or a request UUID assertion. Omit when using `session_hash`. |
 | `receive` | `cursor` | String | Optional cursor from the previous response for an incremental read |
 | `receive` | `include_tools` | Boolean | `true` includes tool definitions. `false` omits them. By default, the cursor determines which definitions to omit. |
@@ -263,9 +267,23 @@ HTTP and stdio expose the same four tools. MCP's `tools/list` returns each tool'
 | `respond` | `response_json` | Object | Complete native JSON response to a non-streaming request |
 | `respond` | `response_sse` | String | Complete native SSE frames for a streaming request, including the protocol's terminal event. End each frame with a blank line. |
 
-To select a specific request, pass one of `request_id`, `session_id`, or `session_hash` to `receive` or `respond`. Omit `model_id` and `conversation_id` with the short hash. `receive` can also use `conversation_id` alone to select the only active request in that session. `respond` requires a per-request UUID or short hash.
+To select a specific request, pass one of `request_id`, `session_id`, or `session_hash` to `receive`, `inspect_request`, or `respond`. Omit `model_id` and `conversation_id` with the short hash. `receive` can also use `conversation_id` alone to select the only active request in that session. `respond` requires a per-request UUID or short hash.
 
 Use `respond` with shortcut text or tool calls, or send a complete native response. Anthropic Messages and OpenAI Responses allow `text` and `tool_calls` in the same reply. Anthropic emits a `text` block before the tools, and Responses emits `commentary`. Use `response_json` and `response_sse` on their own.
+
+### Inspect a large request in pages
+
+Use `inspect_request` to read selected parts of an active request without marking it as received. Select its `request_id` from `list_sessions`, then choose a JSON Pointer such as `/input`, `/messages`, or `/tools/0`. An omitted or empty path selects the entire native request.
+
+```json
+{"request_id":"REQUEST_ID","path":"/input","limit":16384}
+```
+
+Each page includes `text`, `offset`, `next_offset`, `total_bytes`, the request identity, and a reusable `session_hash`. Keep the same request and path, pass `next_offset` as `offset`, and stop when it is `null`. Concatenate the text before parsing JSON. The default limit is 16 KiB of UTF-8 text, with a 64 KiB maximum; the surrounding response also contains metadata and JSON escaping.
+
+Offsets must fall on UTF-8 character boundaries. Unknown paths, out-of-range offsets, and limits too small for the next character return errors. An offset equal to `total_bytes` returns an empty final page. Inspection returns `view: "partial"` and `cursor: null`, preserves unread buffers, and permits a later `receive` or `respond`. Ended, unread requests remain available through `receive`.
+
+Read the required instructions and conversation context before responding. For nested tool namespaces, select the exact tool pointer and preserve its advertised name and namespace.
 
 ### Receive the next turn of the same conversation
 

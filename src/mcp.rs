@@ -53,6 +53,27 @@ struct RequestArgs {
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct InspectArgs {
+    /// Optional model ID assertion for a request UUID.
+    model_id: Option<String>,
+    /// Request UUID from list_sessions. Keep the same request across pages.
+    #[schemars(with = "Option<String>")]
+    request_id: Option<Uuid>,
+    /// Legacy name for request_id.
+    #[schemars(with = "Option<String>")]
+    session_id: Option<Uuid>,
+    /// Short request ID. Use by itself instead of a UUID or model ID.
+    session_hash: Option<String>,
+    /// JSON Pointer within the native request; omit or use "" for the whole body.
+    path: Option<String>,
+    /// UTF-8 byte offset in the selected value's compact JSON. Defaults to zero.
+    offset: Option<usize>,
+    /// Maximum page text bytes, from 1 to 65536. Defaults to 16384.
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct SessionArgs {
     /// Optional model filter. Omit to list every active or buffered request.
     model_id: Option<String>,
@@ -159,6 +180,33 @@ impl Mcp {
         })())
     }
 
+    #[tool(
+        description = "Inspect one active request without consuming its buffer. Select a JSON Pointer and page through compact JSON text, 16 KiB by default and at most 64 KiB. Reuse the same request_id/session_hash and path with next_offset; partial reads never issue a context cursor."
+    )]
+    fn inspect_request(&self, Parameters(args): Parameters<InspectArgs>) -> CallToolResult {
+        tool_result((|| {
+            let (model_id, request_id) = self.target(
+                args.model_id,
+                args.request_id,
+                args.session_id,
+                args.session_hash,
+            )?;
+            let path = args.path.as_deref().unwrap_or("");
+            let (session, value) = self.bridge.inspect(&model_id, request_id, path)?;
+            let mut result = view::inspect(
+                &value,
+                args.offset.unwrap_or(0),
+                args.limit.unwrap_or(view::DEFAULT_INSPECTION_BYTES),
+            )?;
+            result["request_id"] = json!(session.request_id);
+            result["model_id"] = json!(&session.model_id);
+            result["conversation_id"] = json!(&session.context.conversation_id);
+            result["path"] = json!(path);
+            result["session_hash"] = json!(self.bridge.bind_hash(&session));
+            Ok(result)
+        })())
+    }
+
     #[tool(description = "Reply to an active request using request_id or session_hash.")]
     fn respond(&self, Parameters(args): Parameters<ReplyArgs>) -> CallToolResult {
         tool_result((|| {
@@ -212,7 +260,7 @@ impl Mcp {
 impl ServerHandler for Mcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_instructions("Use list_models to discover harnesses and list_sessions to find conversations or buffered requests. Receive by conversation_id to select its unique active request across turns; multiple matches require model_id or request_id. Respond with the returned request_id or session_hash, never conversation_id. Reuse session_hash by itself for later calls on that request.")
+            .with_instructions("Use list_models to discover harnesses and list_sessions to find conversations or buffered requests. Use inspect_request for bounded JSON Pointer reads of a large active request without consuming its buffer; keep the same request and path across pages. Receive by conversation_id to select its unique active request across turns; multiple matches require model_id or request_id. Respond with the returned request_id or session_hash, never conversation_id. Reuse session_hash by itself for later calls on that request.")
     }
 }
 
@@ -259,6 +307,13 @@ mod tests {
         let args: RequestArgs =
             serde_json::from_value(json!({"conversation_id": "thread"})).unwrap();
         assert_eq!(args.conversation_id.as_deref(), Some("thread"));
+        for invalid in [
+            json!({"conversation_id": "thread"}),
+            json!({"cursor": "cursor"}),
+            json!({"include_tools": false}),
+        ] {
+            assert!(serde_json::from_value::<InspectArgs>(invalid).is_err());
+        }
         assert!(
             serde_json::from_value::<ReplyArgs>(json!({
                 "conversation_id": "thread", "text": "not a request-specific reply",

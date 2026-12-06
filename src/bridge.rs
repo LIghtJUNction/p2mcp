@@ -287,6 +287,38 @@ impl Bridge {
         Ok(sessions)
     }
 
+    pub fn inspect(
+        &self,
+        model_id: &str,
+        request_id: Uuid,
+        path: &str,
+    ) -> Result<(Session, Value)> {
+        let state = self.state();
+        let inbox = state
+            .inboxes
+            .get(model_id)
+            .with_context(|| format!("unknown model ID {model_id}"))?;
+        let pending = inbox
+            .pending
+            .get(&request_id)
+            .with_context(|| format!("no active harness request for {model_id} ({request_id})"))?;
+        let request = if let Some(received) = &pending.received {
+            received.request.as_ref()
+        } else {
+            &inbox
+                .buffered
+                .iter()
+                .find(|entry| entry.request.session.request_id == request_id)
+                .context("active harness request has no stored body")?
+                .request
+        };
+        let value = request
+            .request
+            .pointer(path)
+            .with_context(|| format!("no request value at JSON pointer {path:?}"))?;
+        Ok((pending.session.clone(), value.clone()))
+    }
+
     pub fn receive(&self, model_id: &str, session_id: Uuid) -> Result<Arc<Request>> {
         self.state().receive(model_id, session_id, None)
     }
@@ -637,6 +669,51 @@ mod tests {
         assert_eq!(ended.session.request_id, second_id);
         assert!(!ended.active);
         assert_eq!(bridge.state().inboxes["fixture"].request_bytes, 0);
+    }
+
+    #[test]
+    fn inspection_keeps_buffers_and_budget_and_allows_reply_before_receive() {
+        let bridge = fixture();
+        let mut waiting = enqueue(&bridge, 7).unwrap();
+        let id = waiting.session.request_id;
+        let (session, value) = bridge.inspect("fixture", id, "").unwrap();
+        assert_eq!(value, json!({}));
+        assert!(bridge.inspect("fixture", id, "/missing").is_err());
+        assert!(bridge.inspect("other", id, "").is_err());
+        {
+            let state = bridge.state();
+            let inbox = &state.inboxes["fixture"];
+            assert_eq!(inbox.buffered.len(), 1);
+            assert_eq!(inbox.request_bytes, 7);
+            assert!(inbox.pending[&id].received.is_none());
+        }
+        bridge
+            .respond(
+                &session,
+                WireReply {
+                    content_type: "application/json",
+                    body: b"{}".to_vec(),
+                },
+            )
+            .unwrap();
+        assert_eq!(waiting.receiver.try_recv().unwrap().body, b"{}".to_vec());
+        assert!(bridge.inspect("fixture", id, "").is_err());
+        assert_eq!(bridge.state().inboxes["fixture"].buffered.len(), 1);
+        assert_eq!(bridge.state().inboxes["fixture"].request_bytes, 7);
+        assert!(!bridge.receive("fixture", id).unwrap().active);
+        assert_eq!(bridge.state().inboxes["fixture"].request_bytes, 0);
+
+        let next = enqueue(&bridge, 11).unwrap();
+        bridge.receive("fixture", next.session.request_id).unwrap();
+        assert_eq!(
+            bridge
+                .inspect("fixture", next.session.request_id, "")
+                .unwrap()
+                .1,
+            json!({})
+        );
+        assert_eq!(bridge.state().inboxes["fixture"].buffered.len(), 0);
+        assert_eq!(bridge.state().inboxes["fixture"].request_bytes, 11);
     }
 
     #[test]

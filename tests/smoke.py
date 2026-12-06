@@ -61,10 +61,14 @@ def start_mcp(send):
     assert "tools" in reply["result"]["capabilities"], reply
     send(rpc("notifications/initialized", request_id=None))
     tools = send(rpc("tools/list"))["result"]["tools"]
-    assert {tool["name"] for tool in tools} == {"list_models", "list_sessions", "receive", "respond"}
+    assert {tool["name"] for tool in tools} == {
+        "list_models", "list_sessions", "receive", "inspect_request", "respond",
+    }
     schemas = {tool["name"]: tool["inputSchema"] for tool in tools}
     assert "conversation_id" in schemas["receive"]["properties"]
     assert "conversation_id" not in schemas["respond"]["properties"]
+    assert "conversation_id" not in schemas["inspect_request"]["properties"]
+    assert {"path", "offset", "limit"} <= schemas["inspect_request"]["properties"].keys()
 
 
 def wait_for(check, timeout=15):
@@ -223,6 +227,7 @@ protocol = "openai_chat"
                                 assert completed.get("usage") is None, completed
 
                     verify_request_views(pool, codex_port, codex_auth, sessions, tool)
+                    verify_request_inspection(pool, codex_port, codex_auth, sessions, tool)
                     verify_conversations(pool, codex_port, codex_auth, sessions, tool)
                     verify_conversation_receive(pool, codex_port, codex_auth, sessions, tool)
                     verify_workspaces(pool, codex_port, codex_auth, sessions, tool)
@@ -344,6 +349,115 @@ def verify_request_views(pool, port, auth, sessions, tool):
         tool("respond", {"session_hash": received["session_hash"], "text": "view OK"})
         assert pending.result()[0] == 200
 
+
+
+def verify_request_inspection(pool, port, auth, sessions, tool):
+    model = "GPT-6.2-Astra-Pro"
+    payloads = {
+        "inspect-a": {
+            "model": model,
+            "input": [{"role": "user", "content": "中😀" * 12000}],
+            "tools": [{"type": "namespace", "name": "fixture", "tools": [
+                {"type": "function", "name": "inspect", "parameters": {"type": "object"}},
+            ]}],
+        },
+        "inspect-b": {
+            "model": model,
+            "input": [{"role": "user", "content": "second request"}],
+            "metadata": {"a/b": {"~key": None}},
+        },
+    }
+    pending = {
+        conversation: pool.submit(request, port, "/codex/v1/responses", body, {
+            **auth, "thread-id": conversation,
+        })
+        for conversation, body in payloads.items()
+    }
+    rows = wait_for(lambda: (rows if len(rows := sessions(model)) == 2 else None))
+    ids = {row["conversation_id"]: row["request_id"] for row in rows}
+    target = {"request_id": ids["inspect-a"], "path": "/input/0/content"}
+    page = tool("inspect_request", target)
+    handle = page["session_hash"]
+    assert page["request_id"] == ids["inspect-a"] and page["model_id"] == model
+    assert page["conversation_id"] == "inspect-a"
+    assert page["view"] == "partial" and page["cursor"] is None
+    assert 0 < len(page["text"].encode()) <= 16384
+    assert page["next_offset"] is not None
+    first_page = page
+
+    for changes, error in [
+        ({"path": "/missing"}, "JSON pointer"),
+        ({"offset": 2}, "UTF-8"),
+        ({"offset": 10**9}, "offset"),
+        ({"limit": 0}, "limit"),
+        ({"limit": 65537}, "limit"),
+        ({"offset": 1, "limit": 1}, "UTF-8"),
+        ({"model_id": "p2mcp-codex-alt"}, "does not belong to model"),
+    ]:
+        tool("inspect_request", {**target, **changes}, error=error)
+    boundary = tool("inspect_request", {**target, "limit": 4})
+    assert boundary["text"] == '"中' and boundary["next_offset"] == 4
+
+    other = tool("inspect_request", {
+        "request_id": ids["inspect-b"], "path": "/input/0/content",
+    })
+    assert other["conversation_id"] == "inspect-b"
+    assert json.loads(other["text"]) == "second request"
+    null_value = tool("inspect_request", {
+        "session_hash": other["session_hash"], "path": "/metadata/a~1b/~0key",
+    })
+    assert null_value["text"] == "null" and null_value["next_offset"] is None
+    definition = tool("inspect_request", {
+        "session_hash": handle, "path": "/tools/0/tools/0",
+    })
+    assert json.loads(definition["text"]) == payloads["inspect-a"]["tools"][0]["tools"][0]
+
+    fragments = []
+    offset = 0
+    page = first_page
+    while True:
+        assert page["request_id"] == ids["inspect-a"]
+        assert page["path"] == target["path"] and page["offset"] == offset
+        assert page["cursor"] is None and len(page["text"].encode()) <= 16384
+        fragments.append(page["text"])
+        next_offset = page["next_offset"]
+        if next_offset is None:
+            break
+        assert next_offset == offset + len(page["text"].encode()) > offset
+        offset = next_offset
+        page = tool("inspect_request", {
+            "session_hash": handle, "path": target["path"], "offset": offset,
+        })
+    combined = "".join(fragments)
+    assert len(combined.encode()) == page["total_bytes"]
+    assert json.loads(combined) == payloads["inspect-a"]["input"][0]["content"]
+    assert all(row["buffered"] for row in sessions(model))
+    empty = tool("inspect_request", {
+        "session_hash": handle, "path": target["path"], "offset": page["total_bytes"],
+    })
+    assert empty["text"] == "" and empty["next_offset"] is None
+
+    tool("respond", {"session_hash": handle, "text": "inspection A complete"})
+    status, body = pending["inspect-a"].result()
+    assert status == 200 and "inspection A complete" in body
+    tool("inspect_request", {"session_hash": handle}, error="no active harness request")
+    ended_rows = tool("list_sessions", {"conversation_id": "inspect-a"})["sessions"]
+    assert len(ended_rows) == 1 and not ended_rows[0]["active"] and ended_rows[0]["buffered"]
+    ended = tool("receive", {"request_id": ids["inspect-a"]})["requests"][0]
+    assert not ended["active"] and ended["request"] == payloads["inspect-a"]
+
+    full = tool("receive", {"request_id": ids["inspect-b"]})
+    assert full["view"] == "full" and full["requests"][0]["request"] == payloads["inspect-b"]
+    after = tool("inspect_request", {
+        "session_hash": full["session_hash"], "path": "/input/0/content",
+    })
+    assert after["request_id"] == ids["inspect-b"]
+    assert json.loads(after["text"]) == "second request"
+    assert not sessions(model)[0]["buffered"]
+    tool("respond", {"session_hash": after["session_hash"], "text": "inspection B complete"})
+    status, body = pending["inspect-b"].result()
+    assert status == 200 and "inspection B complete" in body
+    print("bounded UTF-8 inspection, unchanged buffers and request isolation: PASS")
 
 
 def verify_cursor_views(pool, port, chat_port, auth, sessions, tool):
