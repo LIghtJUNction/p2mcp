@@ -1,29 +1,31 @@
 # p2mcp
 
-p2mcp 把外部 AI 和 Codex、Claude Code 等 harness 连起来。harness 将它视为模型 API，外部 AI 则通过 MCP 接收请求并返回模型响应。
+English · [简体中文](README.zh-CN.md)
+
+p2mcp connects an external AI to coding harnesses such as Codex and Claude Code. The harness sends requests to p2mcp as a model API. The external AI receives those requests and supplies model responses over MCP.
 
 ```text
-外部 AI  ↔  MCP  ↔  p2mcp  ↔  AI API  ↔  harness
+External AI  ↔  MCP  ↔  p2mcp  ↔  AI API  ↔  Harness
 ```
 
-## 安装
+## Installation
 
-Linux 和 macOS 提供 x86_64、aarch64/Apple Silicon 二进制。Linux 使用静态 musl 构建。
+Binaries are available for Linux and macOS on x86_64 and aarch64 (Apple Silicon on macOS). Linux builds link musl statically.
 
 ```bash
 curl -fsSL https://github.com/LIghtJUNction/p2mcp/releases/latest/download/install.sh | sh
 ```
 
-默认安装到 `~/.local/bin`，同时安装配置示例和许可证。安装器校验发行包 SHA256、版本和二进制可执行性，再替换旧程序；重复安装保留现有配置和用户服务。它会提示 PATH 和服务启动命令。
+The installer puts the binary in `~/.local/bin` by default and installs the example configuration and licenses. It checks the archive's SHA-256, the binary version, and whether the binary runs before replacing an existing executable. Reinstalling preserves your configuration and user service. The installer prints the PATH and service commands.
 
-固定版本或自定义目录：
+To pin a version or choose a different install prefix, pass the following options.
 
 ```bash
 curl -fsSL https://github.com/LIghtJUNction/p2mcp/releases/download/v0.1.9/install.sh |
   sh -s -- --version 0.1.9 --prefix "$HOME/.local"
 ```
 
-Arch Linux 可通过 AUR 安装：
+On Arch Linux, install from the AUR.
 
 ```bash
 paru -S p2mcp
@@ -33,63 +35,61 @@ fi
 systemctl --user enable --now p2mcp.service
 ```
 
-一键脚本安装后，Linux 用户服务需要显式启动：
+When using the install script on Linux, start the user service explicitly.
 
 ```bash
 systemctl --user daemon-reload
 systemctl --user enable --now p2mcp.service
 ```
 
-保存配置后服务自动热重载。用 `journalctl --user -u p2mcp.service -f` 查看日志。需要令牌时，在配置目录的 `environment` 文件设置 `token_env` 引用的环境变量。
+The service reloads the configuration when you save it. Use `journalctl --user -u p2mcp.service -f` to follow the logs. If a listener uses `token_env`, set the referenced environment variable in the configuration directory's `environment` file.
 
-前台运行：
+To run in the foreground, use the following command.
 
 ```bash
 p2mcp
 ```
 
-服务、`--stdio`、`wrap` 和 `config reset` 默认使用同一份用户配置：
-`$XDG_CONFIG_HOME/p2mcp/p2mcp.toml`，未设置时为 `~/.config/p2mcp/p2mcp.toml`。
-使用 `p2mcp --config /path/to/p2mcp.toml` 可显式选择其他文件。
+The service, `--stdio`, `wrap`, and `config reset` all use `$XDG_CONFIG_HOME/p2mcp/p2mcp.toml` by default, falling back to `~/.config/p2mcp/p2mcp.toml`. Use `p2mcp --config /path/to/p2mcp.toml` to select a different file.
 
-从源码运行用 `cargo run --locked -- -c p2mcp.example.toml`，需要 Rust 1.99.1 或更新版本。分发或安装二进制时，一并提供 `contrib/codex/LICENSE` 和 `contrib/codex/NOTICE`；安装器和 AUR 包均包含这些文件。
+To run from source, use `cargo run --locked -- -c p2mcp.example.toml` with Rust 1.99.1 or later. Include `contrib/codex/LICENSE` and `contrib/codex/NOTICE` when distributing or installing the binary. Both the installer and the AUR package include them.
 
-## Magpie 插件
+## Magpie plugin
 
-从 GitHub 安装 [p2mcp 插件](contrib/magpie)：
+Install the [p2mcp plugin](contrib/magpie) from GitHub.
 
 ```bash
 magpie plugin add github:LIghtJUNction/p2mcp#v0.1.15
 ```
 
-1. 在 Magpie 的 **Providers → p2mcp** 选择「导入本机虚拟模型」。模型会出现在 Magpie 的模型选择器里。修改模型配置后，在提供商页面点击「获取模型」即可重新读取。
-2. 在 **Usage → p2mcp** 卡片点击「打开配置文件」，用系统默认应用打开 TOML。此按钮需要支持插件卡片操作的 Magpie（如 v0.1.5840）。Linux 需要 `xdg-open`，macOS 使用 `open`。
+1. In Magpie, open **Providers → p2mcp** and choose **Import local virtual models**. The models appear in Magpie's model picker. After changing the p2mcp configuration, use **Fetch models** on the provider page to refresh the list.
+2. In **Usage → p2mcp**, click **Open configuration file** to open the TOML file with your system's default application. This requires a Magpie version that supports plugin card actions, such as v0.1.5840. The plugin uses `xdg-open` on Linux and `open` on macOS.
 
-Magpie 需要能运行 p2mcp 0.1.15 或更新版本。默认使用同一份用户配置。服务用了自定义配置时，在启动 Magpie 前设置 `P2MCP_CONFIG=/path/to/p2mcp.toml`。源码构建的二进制可以通过 `P2MCP_BIN` 指定。导入直接读取配置，发起请求时需要运行 p2mcp 并连接处理请求的 MCP 客户端。若模型监听器配置了 `token_env`，也要把相应变量传给 Magpie 进程。
+Magpie needs access to p2mcp 0.1.15 or later and uses the same user configuration by default. If the service uses a custom file, set `P2MCP_CONFIG=/path/to/p2mcp.toml` before starting Magpie. Use `P2MCP_BIN` to point Magpie to a binary built from source. Import reads the configuration directly. Sending model requests requires a running p2mcp service and an MCP client to handle the requests. If a model listener uses `token_env`, pass the referenced variable to the Magpie process as well.
 
-## TOML 配置
+## TOML configuration
 
-[配置示例](p2mcp.example.toml) 默认共用本地端口 `7330`，按路径区分入口。
+The [example configuration](p2mcp.example.toml) uses local port `7330` for the following endpoints.
 
-| 端口 | 用途 | URL |
+| Port | Purpose | URL |
 | --- | --- | --- |
 | 7330 | MCP Streamable HTTP | `http://127.0.0.1:7330/mcp` |
 | 7330 | Codex | `http://127.0.0.1:7330/v1` |
 | 7330 | Claude Code | `http://127.0.0.1:7330` |
-| 7330 | Gemini 原生 API | `http://127.0.0.1:7330/v1beta` |
+| 7330 | Native Gemini API | `http://127.0.0.1:7330/v1beta` |
 
-顶层 `models` 登记唯一的模型 ID。`[apis.NAME]` 选择协议、默认模型和可选的模型列表。同一个模型 ID 可以在不同协议上使用。默认使用协议原生路径 `/v1/responses`、`/v1/chat/completions`、`/v1/messages`。旧版 `[[models]]` 配置及其自定义前缀仍可读取。迁移时可在 API 上加 `compatibility_prefixes` 让旧地址继续接受请求，包装命令会使用原生路径。
+The top-level `models` list registers unique model IDs. Each `[apis.NAME]` selects a protocol, a default model, and an optional list of models. Multiple protocols can serve the same model ID. The default routes use the native protocol paths `/v1/responses`, `/v1/chat/completions`, and `/v1/messages`. Legacy `[[models]]` entries and their custom prefixes still work. During migration, set `compatibility_prefixes` on an API to keep its old URLs working. The `wrap` command uses the native path.
 
-顶层可以设置 `model_id`、`host` 和 `port`。每个字段单独继承，有局部值就使用局部值。
+You can set `model_id`, `host`, and `port` at the top level. Each field inherits independently and the more specific value takes precedence.
 
-| 字段 | 从高到低的优先级 |
+| Field | Precedence, highest first |
 | --- | --- |
-| MCP 地址和端口 | `[mcp]` → 顶层 `host` / `port` |
-| API 地址和端口 | `[apis.NAME.listen]` 或 `[[models]]` → `[listen]` → 顶层 `host` / `port` |
-| `[[models]]` 的 ID | 条目 `id` → 顶层 `model_id` |
-| 包装命令默认模型 | `--model-id` → API 的 `default_model` 或旧格式的 `codex_model` / `claude_model` → 该 API 提供的顶层 `model_id` → API 的唯一模型 |
+| MCP address and port | `[mcp]` → top-level `host` / `port` |
+| API address and port | `[apis.NAME.listen]` or `[[models]]` → `[listen]` → top-level `host` / `port` |
+| Legacy `[[models]]` ID | Entry `id` → top-level `model_id` |
+| Default model for `wrap` | `--model-id` → API `default_model` or legacy `codex_model` / `claude_model` → top-level `model_id` if served by the API → the API's only model |
 
-`host` 全部省略时使用 `127.0.0.1`，每个监听器都需要能解析出 `port`。声明空的 `[mcp]` 就能用顶层地址和端口启用 HTTP MCP。地址继承只涉及 `host` 和 `port`，认证仍由对应监听器的 `token_env` 控制。使用 `[apis.NAME]` 时，省略顶层 `models` 会用 `model_id` 作为唯一注册模型。
+The default host is `127.0.0.1`. Each listener must resolve to a port. An empty `[mcp]` enables MCP over HTTP on the top-level address and port. Listeners inherit `host` and `port` and use their own `token_env` for authentication. With `[apis.NAME]`, omitting the top-level `models` list registers `model_id` as the sole model.
 
 ```toml
 response_timeout_secs = 300
@@ -106,15 +106,15 @@ protocol = "openai_responses"
 protocol = "anthropic_messages"
 ```
 
-示例里的 `p2mcp-codex` 是各协议共用的虚拟模型 ID，可以按需修改顶层 `model_id`。
+All protocols in this example share the virtual model ID `p2mcp-codex`. Change the top-level `model_id` to use another name.
 
-运行 `p2mcp config reset` 会用当前二进制内置的完整示例覆盖 `$XDG_CONFIG_HOME/p2mcp/p2mcp.toml`（默认 `~/.config/p2mcp/p2mcp.toml`），也可以用 `p2mcp -c /path/to/p2mcp.toml config reset` 指定文件。目标不存在时会创建，内容相同时跳过写入。运行中的服务会按配置热重载机制应用新配置。
+`p2mcp config reset` replaces the user configuration at `$XDG_CONFIG_HOME/p2mcp/p2mcp.toml` (default `~/.config/p2mcp/p2mcp.toml`) with the full example embedded in the running binary. Select another file with `p2mcp -c /path/to/p2mcp.toml config reset`. The command creates a missing file and skips the write if its contents already match. A running service picks up the replacement through its normal configuration reload.
 
-两类客户端共用 `/v1/models` 时，Anthropic 请求通过 `anthropic-version` 选择 Anthropic 目录，其他请求使用 `catalog_api` 或 `default_api` 的目录协议。Responses API 可以用 `catalog_path` 配置额外的 Codex 目录。目录的编码助手指令及许可证见 [contrib/codex](contrib/codex/README.md)。
+When multiple client types share `/v1/models`, requests with `anthropic-version` select the Anthropic catalog. Other requests use the protocol specified by `catalog_api` or `default_api`. A Responses API can expose a separate Codex catalog with `catalog_path`. See [the bundled Codex instructions and license](contrib/codex/README.md).
 
-Codex 目录默认在估算上下文达到 244800 tokens 时整理历史，沿用 Codex 0.174.0 通用回退模型的压缩策略。这个阈值是客户端的整理预算，不代表外部模型容量；用户已有的 `model_auto_compact_token_limit` 配置或 CLI 覆盖仍生效。OpenAI 简单回复把未知 `usage` 保留为 `null`，避免虚报零用量影响客户端估算。原生 JSON/SSE 回复保留调用方提供的计数。
+The Codex catalog defaults to compacting history at an estimated 244,800 tokens, matching the generic fallback model in Codex 0.174.0. This is the client's compaction budget. Existing `model_auto_compact_token_limit` settings or CLI flags take precedence. OpenAI shortcut replies use `null` for unknown `usage` so they do not distort the client's estimates with zero counts. Native JSON and SSE replies keep the counts supplied by the caller.
 
-MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp。
+An MCP client can connect to the Streamable HTTP URL or start p2mcp over stdio.
 
 ```json
 {
@@ -127,17 +127,17 @@ MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp�
 }
 ```
 
-`--stdio` 加上 `[mcp]` 会同时开启两种 MCP 传输，两个客户端共享同一进程的缓冲区。只用 stdio 时可去掉 `[mcp]`。同一用户的前台、后台和 stdio 共用一个服务实例。服务已运行时，用 HTTP 接入它。stdio 客户端断开后，它启动的 p2mcp 进程会退出。
+With `--stdio` and `[mcp]` enabled together, both transports share the same process and request buffer. Omit `[mcp]` for stdio only. A user can run one p2mcp instance across foreground, background, and stdio modes. If it is already running, connect over HTTP. A p2mcp process started by a stdio client exits when the client disconnects.
 
-监听器可用 `token_env` 引用环境变量。配置后客户端发送 `Authorization: Bearer <token>` 或 `x-api-key`。若要从其他机器访问，给监听器设定可访问的网络地址和令牌，通过 HTTPS 反向代理访问。
+A listener can reference an environment variable via `token_env`. Clients then send `Authorization: Bearer <token>` or `x-api-key`. For access from another machine, bind the listener to a reachable address, set a token, and connect through an HTTPS reverse proxy.
 
-配置文件保存后，p2mcp 会重新读取模型、协议、超时和监听地址。配置有语法错误或新端口暂时无法绑定时，现有配置会继续服务。已经接收的请求保留接收时的协议和超时，即使修改了模型 ID 或端口，仍可用原来的 `request_id` 或已取得的 `session_hash` 回复。被移除的模型在队列和活跃请求清空前仍会出现在 `list_models`，其中 `configured` 为 `false`。
+After you save the configuration, p2mcp reloads its models, protocols, timeout, and listener addresses. It keeps serving the previous configuration if the new file fails to parse or a new port cannot be bound. Accepted requests keep their original protocol and timeout. Their `request_id` or previously issued `session_hash` still works after a model ID or port changes. Removed models appear in `list_models` with `configured: false` until their buffered and active requests clear.
 
-## 接入 harness
+## Connect a harness
 
-默认配置包含以下启动适配。命令参数和环境变量只用于被启动的 harness；原有的用户配置文件继续保留。
+The default configuration ships with these launch profiles. Arguments and environment overrides apply to the launched process. The wrapper preserves existing user settings.
 
-| Harness | 默认协议 | 启动命令 |
+| Harness | Default protocol | Launch command |
 | --- | --- | --- |
 | Codex | OpenAI Responses | `p2mcp wrap codex` |
 | Claude Code | Anthropic Messages | `p2mcp wrap claude` |
@@ -148,43 +148,43 @@ MCP 客户端可以添加 Streamable HTTP URL，也可以用 stdio 启动 p2mcp�
 | Goose | OpenAI Chat | `p2mcp wrap goose session` |
 | Continue CLI | OpenAI Chat | `p2mcp wrap continue` |
 
-OpenCode 使用独立 server，让本次 provider 配置直接生效。pi 通过附带的 provider 扩展接入，并传递真实会话 ID 和工作目录；扩展源码放在 p2mcp 缓存中，不写入 pi 的模型或认证配置。Continue 使用附带的配置模板，模型、地址和令牌从当前进程的环境变量读取；模板缓存不含真实令牌，原有 `~/.continue/config.yaml` 保留。各 harness 的程序需已安装并可从 PATH 找到，Continue 的可执行文件名为 `cn`。
+OpenCode uses a standalone server so the per-launch provider configuration takes effect. pi uses the bundled provider extension and forwards its actual session ID and working directory. The extension lives in p2mcp's cache, outside pi's model and authentication configuration. Continue uses a bundled configuration template that gets the model, address, and token from the process environment. The cached template excludes the actual token and leaves `~/.continue/config.yaml` intact. Install the harness and make its executable available on PATH. Continue's executable is `cn`.
 
-Google GenerateContent 使用原生 `/v1beta/models/{model}:generateContent` 和 `:streamGenerateContent?alt=sse`。模型名称从 URL 读取，原始请求正文完整交给 MCP。模型目录、文本、工具调用、工具结果和流式回复均使用 Google 格式。SSE 保活使用空 `candidates` 数据帧，`:countTokens` 返回未实现错误。
+Google GenerateContent uses the native `/v1beta/models/{model}:generateContent` and `:streamGenerateContent?alt=sse` endpoints. p2mcp reads the model ID from the URL and passes the full request body to MCP. The catalog, text, tool calls, tool results, and streamed replies use Google's format. SSE keepalives contain an empty `candidates` array. The `:countTokens` endpoint returns an unimplemented error.
 
-Google 的终端客户端迁移到 Antigravity CLI（`agy`）。[迁移指南](https://antigravity.google/docs/cli/gcli-migration/)
+Google's terminal client has moved to Antigravity CLI (`agy`). [Migration guide](https://antigravity.google/docs/cli/gcli-migration/)
 
-包装命令按 `--api`、harness 的 `default_api`、全局 `default_api` 的顺序选择 API。模型默认取 API 的 `default_model`，也可以用 `--model-id` 指定。如果保存的默认模型已改名且该 API 只有一个模型，包装命令会提示并使用那个模型。
+The wrapper chooses the API from `--api`, the harness's `default_api`, or the global `default_api`, in that order. It uses the API's `default_model` unless you pass `--model-id`. If the saved default has been renamed and the API serves only one model, the wrapper reports the change and uses that model.
 
 ```bash
 p2mcp wrap codex
-p2mcp wrap codex --api responses exec "检查当前目录"
+p2mcp wrap codex --api responses exec "Inspect the current directory"
 p2mcp wrap claude
-p2mcp wrap codex import <旧会话-ID>
+p2mcp wrap codex import <OLD_SESSION_ID>
 ```
 
-`import` 是示例 Codex 配置里的 `fork` 别名。Codex 会用旧会话的历史创建一个以 p2mcp 为 provider 的新会话；同一 provider 下继续使用 `resume`。
+In the example Codex configuration, `import` aliases `fork`. Codex forks the old conversation history into a new session using p2mcp as its provider. Use `resume` to continue with the same provider.
 
-`p2mcp wrap codex` 启动前会把当前 Responses 入口登记到 Codex 的 `[model_providers.p2mcp]`，让 `codex resume` 能识别这类会话。配置位于 `$CODEX_HOME/config.toml`，默认使用 `~/.codex/config.toml`。入口和认证设置相同时，重复启动不会写入文件。需要认证的入口只保存令牌环境变量名，直接运行 `codex resume` 时也需要提供该环境变量。默认模型和其他 provider 由原配置保留。
+Before launching Codex, `p2mcp wrap codex` registers the selected Responses endpoint in Codex's `[model_providers.p2mcp]` so `codex resume` recognizes those sessions. The Codex configuration is `$CODEX_HOME/config.toml`, defaulting to `~/.codex/config.toml`. Repeated launches skip the write when the endpoint and authentication settings match. For an authenticated endpoint, the wrapper stores the token's environment variable name. Supply that variable when running `codex resume` directly. Codex keeps its configured default model and other providers.
 
-如果已运行的 Codex daemon 仍报告找不到 provider，可在支持该选项的 Codex 版本使用 `codex resume <会话-ID> --no-daemon`，以便本次恢复读取磁盘上的配置。
+If a running Codex daemon still cannot find the provider, run `codex resume <SESSION_ID> --no-daemon` on a version that supports the flag so the resume reads the configuration from disk.
 
-新增 harness 时，在 `[harnesses.NAME]` 配置 `program`、可选 `default_api`，并在 `[harnesses.NAME.adapters.PROTOCOL]` 配置 `args`、`env`、`unset_env` 和可选 `cwd`。包装命令直接启动程序，附加用户传入的参数。配置的 `args` 中可放一个独立的 `{args}` 项，在指定位置插入原生命令参数；后面的默认选项会放在用户的 `--` 终止标记之前，保留其后的字面参数。占位符包括 `{base_url}`、`{origin}`、`{catalog_url}`、`{model_id}`。加 `.toml` 或 `.json` 后缀会分别输出带转义的 TOML 或 JSON 字符串。`{pi_extension}` 指向附带的 pi provider 扩展，`{continue_config}` 指向附带的 Continue 配置模板。`{api_token}` 只用于子进程环境变量。
+To add a harness, set `program` and optionally `default_api` in `[harnesses.NAME]`. Set `args`, `env`, `unset_env`, and optionally `cwd` in `[harnesses.NAME.adapters.PROTOCOL]`. The wrapper launches the executable directly with the supplied arguments. A standalone `{args}` item in the configured arguments inserts the user's arguments at that position. Any remaining configured options go before the user's `--` delimiter so arguments after it stay literal. Placeholders include `{base_url}`, `{origin}`, `{catalog_url}`, and `{model_id}`. Add a `.toml` or `.json` suffix to produce an escaped string for that format. `{pi_extension}` points to the bundled pi provider extension, and `{continue_config}` points to the bundled Continue template. Use `{api_token}` only in the child process's environment.
 
-默认读取 `~/.config/p2mcp/p2mcp.toml`，也支持 `XDG_CONFIG_HOME` 和 `p2mcp --config FILE wrap NAME`。完整的 Codex 启动参数、Claude 环境变量清理和模型目录配置见 [配置示例](p2mcp.example.toml)。
+The wrapper reads `~/.config/p2mcp/p2mcp.toml` by default and also supports `XDG_CONFIG_HOME` and `p2mcp --config FILE wrap NAME`. See the complete Codex launch options, Claude environment cleanup, and model catalogs in the [example configuration](p2mcp.example.toml).
 
-## 接入 SSMCP
+## Connect through SSMCP
 
-`install ssmcp` 将 p2mcp 的本地 HTTP MCP 入口登记为 SSMCP 资源，并挂到指定主机的 `/p2mcp`。命令读取 p2mcp 配置中的 `[mcp]` 地址和端口，合并 SSMCP 配置；服务启动、登录授权和进程管理继续由各自的命令或服务负责。
+`install ssmcp` registers p2mcp's local HTTP MCP endpoint as an SSMCP resource and mounts it at `/p2mcp` for a specific host. The command reads the `[mcp]` listener address and port and merges the resource and mount into the SSMCP configuration. Use the respective commands or services for startup, authentication, and process management.
 
 ```bash
 p2mcp -c ~/.config/p2mcp/p2mcp.toml install ssmcp \
   --host user@ssmcp.example.com
 ```
 
-将示例中的 `user@ssmcp.example.com` 替换为正在发布的完整 SSMCP 目标。`--host` 对应配置中的 `[hosts."user@server"]`，需要与该发布进程的目标一致。向另一个接收端发布时，对那个 `user@server` 再运行一次安装命令；两个目标可以引用同一个本地资源。
+Replace `user@ssmcp.example.com` with the full destination used by your SSMCP publisher. The `--host` value selects `[hosts."user@server"]` and must match that publisher's destination. Run the command again for another `user@server` to publish there. Both hosts can share the same local resource.
 
-SSMCP 配置默认使用 `$XDG_CONFIG_HOME/ssmcp/config.toml`，未设置绝对路径的 `XDG_CONFIG_HOME` 时使用 `~/.config/ssmcp/config.toml`。发布进程通过 `ssmcp -F FILE` 使用其他配置时，将同一文件传给 `--ssmcp-config`。
+The SSMCP configuration defaults to `$XDG_CONFIG_HOME/ssmcp/config.toml`, or `~/.config/ssmcp/config.toml` when `XDG_CONFIG_HOME` is not an absolute path. If the publisher uses `ssmcp -F FILE`, give the same file to `--ssmcp-config`.
 
 ```bash
 p2mcp -c /path/to/p2mcp.toml install ssmcp \
@@ -192,7 +192,7 @@ p2mcp -c /path/to/p2mcp.toml install ssmcp \
   --ssmcp-config /path/to/ssmcp/config.toml
 ```
 
-例如，p2mcp 的 MCP 监听器为 `127.0.0.1:7330` 时，新安装会生成以下配置。已有文件中的其他资源、主机、挂载和注释保留。
+With a p2mcp MCP listener at `127.0.0.1:7330`, a fresh installation produces the following configuration. Existing resources, hosts, mounts, and comments are preserved.
 
 ```toml
 [resources."/local/p2mcp"]
@@ -202,9 +202,9 @@ url = "http://127.0.0.1:7330/mcp"
 "/p2mcp" = "resource:/local/p2mcp"
 ```
 
-已有相同资源和有效挂载时，再次执行不改写文件。已有 `/local/p2mcp` 资源使用其他 URL 或传输方式，或 `/p2mcp` 已挂到其他目标时，命令会报告冲突并保留原文件。已经通过共享 `[mounts]` 挂载到相同资源的配置可以直接复用，避免重复登记同一路径。
+If the resource and a valid mount already exist, rerunning the command leaves the file untouched. The command reports a conflict and keeps the original file if `/local/p2mcp` points to a different URL or transport, or if `/p2mcp` mounts a different resource. An existing shared `[mounts]` entry for the same resource can be reused.
 
-如果 p2mcp 的 `[mcp]` 设置了 `token_env = "P2MCP_MCP_TOKEN"`，安装命令会在资源中保存同名的环境变量引用。SSMCP 从自己的进程环境或 `ssmcp.env` 读取这个变量，并在连接 p2mcp 时发送 Bearer 认证。
+When p2mcp's `[mcp]` sets `token_env = "P2MCP_MCP_TOKEN"`, the installer saves the same environment variable reference in the resource. SSMCP reads the variable from its process environment or `ssmcp.env` and sends it as a bearer token when connecting to p2mcp.
 
 ```toml
 [resources."/local/p2mcp"]
@@ -215,9 +215,9 @@ bearer_token_env_var = "P2MCP_MCP_TOKEN"
 "/p2mcp" = "resource:/local/p2mcp"
 ```
 
-运行 p2mcp 服务，并用 `ssmcp user@ssmcp.example.com` 发布后，SSMCP 直接转发到本地 `/mcp`。外部客户端可以连接 `https://ssmcp.example.com/mcp/p2mcp`；这个地址使用账号根入口对应的发布端。需要选择同一账号的特定设备时，使用 `https://ssmcp.example.com/mcp/_hosts/DEVICE/p2mcp`。
+Once p2mcp is running and you publish with `ssmcp user@ssmcp.example.com`, SSMCP forwards requests to the local `/mcp` endpoint. External clients can connect to `https://ssmcp.example.com/mcp/p2mcp` through the publisher serving the account's root endpoint. To select a specific device on that account, use `https://ssmcp.example.com/mcp/_hosts/DEVICE/p2mcp`.
 
-通过 SSMCP 根目录的 `shell` 接入时，先选择挂载，再复用返回的 `context`：
+From SSMCP's root `shell`, select the mount and reuse its returned `context`.
 
 ```text
 exec /p2mcp
@@ -225,84 +225,86 @@ resume CONTEXT call list_sessions {"workspace":"/absolute/workspace","active":tr
 resume CONTEXT call receive {"request_id":"REQUEST_ID"}
 ```
 
-把 `CONTEXT` 替换为 `exec` 返回的上下文，把 `REQUEST_ID` 替换为目标会话当前请求的 ID。随后仍通过 `resume CONTEXT call respond {...}` 回复；响应格式见下节。SSMCP 的 `context` 保存选中的挂载，p2mcp 的 `session_hash` 标识单次模型请求，两者用途不同。首次 `receive` 获取工具定义，后续沿用返回的 `cursor` 读取增量，工具定义有变化时会随增量返回。
+Replace `CONTEXT` with the context from `exec` and `REQUEST_ID` with the target session's current request ID. Reply with `resume CONTEXT call respond {...}` using the formats in the next section. The SSMCP `context` identifies the selected mount, while the p2mcp `session_hash` identifies one model request. The first `receive` gets tool definitions. Subsequent calls can reuse the returned `cursor` for deltas, which include any changed tool definitions.
 
-同一账号连接多台设备时，按 [SSMCP 的设备接入说明](https://github.com/LIghtJUNction/ssmcp/blob/741684fd3c8a87dbe4ad18f7cc5b97ef57a0c442/README.zh-CN.md)运行 `ls /_hosts` 找到设备，再用 `exec /_hosts/DEVICE/p2mcp` 选择它；后续命令原样使用返回的 `DEVICE:context`。设置 SSMCP 的 `publisher_name` 可保持设备路径稳定。设备列表与命名需要支持这些功能的 SSMCP 版本；`publisher_name` 从 0.12.18 开始支持。
+For multiple devices on the same account, run `ls /_hosts` to find a device, then select it with `exec /_hosts/DEVICE/p2mcp`. Use the returned `DEVICE:context` verbatim in later commands. Set SSMCP's `publisher_name` (supported since 0.12.18) to keep device paths stable. Device listing and naming require an SSMCP version that supports them. [SSMCP device documentation](https://github.com/LIghtJUNction/ssmcp/blob/741684fd3c8a87dbe4ad18f7cc5b97ef57a0c442/README.zh-CN.md)
 
-前台和普通 `ssmcp --background` 发布端会重新读取配置中的挂载，连续两次轮询读到相同内容后应用。使用 systemd credentials 的 `--system-background` 发布端需要重启对应服务。连接目标、端口、CA、设备名或 `tunnel_connect` 有变化时也需要重启发布端。挂载没有出现时，先核对实际发布进程的配置路径、目标和版本，再检查日志中的 `reloaded mounts` 或 `reload rejected`；旧二进制不能读取新版本增加的配置字段。
+Foreground and regular `ssmcp --background` publishers reload mounts after reading the same configuration in two consecutive polls. An `--system-background` publisher that uses systemd credentials requires a service restart. Changes to the destination, port, CA, device name, or `tunnel_connect` also require a publisher restart. If the mount is missing, verify the running publisher's configuration path, destination, and version, then check the logs for `reloaded mounts` or `reload rejected`. Older binaries may reject fields introduced in newer configuration formats.
 
-重启 SSMCP 发布进程后，原来的 `context` 会失效。重新 `exec` 挂载，再用 `list_sessions` 按工作区或 `conversation_id` 找回仍在运行的 harness 请求。p2mcp 和 harness 由独立服务或终端运行时，可以保留它们的进程；p2mcp 的请求超时仍按其配置计时。
+Restarting an SSMCP publisher invalidates its old `context`. Run `exec` again, then use `list_sessions` with the workspace or `conversation_id` to find requests from a harness that is still running. If p2mcp and the harness run as separate services or terminals, they can keep running while SSMCP restarts. p2mcp's request timeout continues to apply.
 
-## MCP 工具
+## MCP tools
 
-HTTP 和 stdio 提供同样的四个工具。MCP 的 `tools/list` 返回每个工具的说明和 JSON 输入结构。
+HTTP and stdio expose the same four tools. MCP's `tools/list` returns each tool's description and JSON input schema.
 
-| 工具 | 参数 | 返回 |
+| Tool | Arguments | Result |
 | --- | --- | --- |
-| `list_models` | 无，传 `{}` 即可 | `models`，包含模型 ID、配置状态、协议、缓冲数和活跃请求数 |
-| `list_sessions` | 下表的五个筛选字段，均可省略 | `sessions`，包含请求 ID、协议、流式状态、接收时间及会话与工作区信息 |
-| `receive` | 请求定位参数或 `conversation_id`，可加 `cursor` 和 `include_tools` | `requests` 中的完整或增量请求、`view`、`cursor` 和 `session_hash` |
-| `respond` | 请求定位参数，再选一种响应形式 | 将响应交给活跃请求，返回 `delivered: true` 和 `session_hash` |
+| `list_models` | None. Pass `{}`. | `models` with IDs, configuration status, protocols, and counts for buffered and active requests |
+| `list_sessions` | The five optional filters below | `sessions` with request IDs, protocol, streaming status, receive time, session metadata, and workspace metadata |
+| `receive` | A request selector or `conversation_id`, with optional `cursor` and `include_tools` | Full or incremental `requests`, plus `view`, `cursor`, and `session_hash` |
+| `respond` | A request selector and one response format | Delivers the response to the active request and returns `delivered: true` and `session_hash` |
 
-| 工具 | 参数 | 类型 | 用途 |
+| Tool | Argument | Type | Purpose |
 | --- | --- | --- | --- |
-| `list_sessions` | `model_id` | 字符串 | 按模型 ID 筛选 |
-| `list_sessions` | `conversation_id` | 字符串 | 按 harness 会话 ID 筛选 |
-| `list_sessions` | `workspace` | 字符串 | 精确匹配工作目录或工作区根目录 |
-| `list_sessions` | `active` | 布尔值 | `true` 选仍在等回复的请求，`false` 选已结束但仍有缓冲的请求 |
-| `list_sessions` | `buffered` | 布尔值 | `true` 选未读缓冲，`false` 选已读取且仍活跃的请求 |
-| `receive`、`respond` | `request_id` | UUID 字符串 | `list_sessions` 返回的单次请求 ID |
-| `receive`、`respond` | `session_id` | UUID 字符串 | `request_id` 的兼容名称 |
-| `receive`、`respond` | `session_hash` | 字符串 | 此前返回的 11 字符请求短哈希 |
-| `receive`、`respond` | `model_id` | 字符串 | 可与 UUID 一起传入，用来核对请求所属的模型 |
-| `receive` | `conversation_id` | 字符串 | 精确选择该会话唯一的活跃请求；可与 `model_id` 筛选或请求 UUID 断言组合，不与 `session_hash` 混用 |
-| `receive` | `cursor` | 字符串 | 可选，沿用前一次响应返回的 cursor 请求增量 |
-| `receive` | `include_tools` | 布尔值 | 可选，`true` 强制返回工具定义，`false` 省略，缺省跟随 cursor 去重 |
-| `respond` | `text` | 字符串 | 助手文本，由服务按请求的协议和流式模式编码 |
-| `respond` | `tool_calls` | 对象数组 | 工具调用，包含非空 `id`、`name`；默认函数调用传对象 `arguments`。OpenAI Responses 还支持 `namespace`，以及 `type: "custom"` 配合原始字符串 `input`。调用 ID 必须唯一 |
-| `respond` | `response_json` | 对象 | 非流式请求的原生完整 JSON 响应 |
-| `respond` | `response_sse` | 字符串 | 流式请求的原生完整 SSE 帧。包含协议的终止事件，每帧以空行结束 |
+| `list_sessions` | `model_id` | String | Filter by model ID |
+| `list_sessions` | `conversation_id` | String | Filter by harness session ID |
+| `list_sessions` | `workspace` | String | Match the working directory or a workspace root exactly |
+| `list_sessions` | `active` | Boolean | `true` selects requests awaiting a reply. `false` selects ended requests that remain buffered. |
+| `list_sessions` | `buffered` | Boolean | `true` selects unread buffered requests. `false` selects active requests that have been read. |
+| `receive`, `respond` | `request_id` | UUID string | Per-request ID returned by `list_sessions` |
+| `receive`, `respond` | `session_id` | UUID string | Compatibility alias for `request_id` |
+| `receive`, `respond` | `session_hash` | String | Previously returned 11-character request hash |
+| `receive`, `respond` | `model_id` | String | Optional check that the request UUID belongs to the specified model |
+| `receive` | `conversation_id` | String | Select the session's sole active request. May be combined with `model_id` or a request UUID assertion. Omit when using `session_hash`. |
+| `receive` | `cursor` | String | Optional cursor from the previous response for an incremental read |
+| `receive` | `include_tools` | Boolean | `true` includes tool definitions. `false` omits them. By default, the cursor determines which definitions to omit. |
+| `respond` | `text` | String | Assistant text encoded for the request's protocol and streaming mode |
+| `respond` | `tool_calls` | Array of objects | Tool calls with unique, nonempty IDs and nonempty names. Use an `arguments` object for function calls. OpenAI Responses also supports `namespace` and `type: "custom"` with raw string `input`. |
+| `respond` | `response_json` | Object | Complete native JSON response to a non-streaming request |
+| `respond` | `response_sse` | String | Complete native SSE frames for a streaming request, including the protocol's terminal event. End each frame with a blank line. |
 
-按单次请求定位时，`receive` 和 `respond` 在 `request_id`、`session_id`、`session_hash` 中选一个。使用短哈希时省略 `model_id` 和 `conversation_id`。`receive` 也可以只传 `conversation_id`，选择该会话唯一的活跃请求；`respond` 仍要求单次请求的 UUID 或短哈希。`respond` 选择快捷文本、快捷工具调用或一种完整原生响应。Anthropic Messages 和 OpenAI Responses 的 `text` 可以和 `tool_calls` 一起发送；前者生成工具调用前的 `text` block，后者生成 `commentary`。完整的 `response_json`、`response_sse` 各自独立使用。
+To select a specific request, pass one of `request_id`, `session_id`, or `session_hash` to `receive` or `respond`. Omit `model_id` and `conversation_id` with the short hash. `receive` can also use `conversation_id` alone to select the only active request in that session. `respond` requires a per-request UUID or short hash.
 
-### 沿用同一会话读取下一轮
+Use `respond` with shortcut text or tool calls, or send a complete native response. Anthropic Messages and OpenAI Responses allow `text` and `tool_calls` in the same reply. Anthropic emits a `text` block before the tools, and Responses emits `commentary`. Use `response_json` and `response_sse` on their own.
 
-首次用 `list_sessions` 确认目标 harness 的 `conversation_id` 后，可在每轮直接调用 `receive`，省去再次列出请求的步骤。保留上下文时传入上轮返回的 `cursor`；已知工具定义时可加 `include_tools: false`。例如，通过支持绝对挂载调用的 SSMCP 读取：
+### Receive the next turn of the same conversation
+
+Use `list_sessions` once to identify the harness's `conversation_id`. Then call `receive` directly on each turn. If you kept the previous context, pass its `cursor`. If you already have the tool definitions, you can set `include_tools: false`. SSMCP versions with absolute mount calls support the following command.
 
 ```text
 call /p2mcp receive {"conversation_id":"CONVERSATION_ID","cursor":"PREVIOUS_CURSOR","include_tools":false}
 ```
 
-`conversation_id` 精确匹配稳定会话标识，只自动选择仍在等回复的请求，并允许重读已经读取的活跃请求。没有活跃请求时返回错误，不会读取旧的已结束缓冲；多个活跃请求匹配时也返回错误，可加 `model_id` 缩小范围，或用 `list_sessions` 确认具体 `request_id`。同一模型在同一会话内有多个活跃请求时必须提供请求 UUID。
+`conversation_id` matches a stable session ID exactly and selects only requests still awaiting a reply. You can reread an active request. If there are no active matches or several active matches, `receive` returns an error. Use `model_id` to narrow the results or `list_sessions` to find the specific `request_id`. If the same model has multiple active requests in one session, supply the request UUID.
 
-同时提供 `conversation_id`、`model_id` 和请求 UUID 时，所有条件必须匹配，错误的断言不会消费请求。明确指定 UUID 仍可读取已结束的未读缓冲。收到请求后，用本次返回的 `request_id` 或 `session_hash` 回复；`respond` 不接受 `conversation_id`。
+When you pass `conversation_id`, `model_id`, and a request UUID together, all supplied selectors must match. A failed assertion leaves the request available. An explicit UUID can still retrieve an unread request that has ended. To reply, use the `request_id` or `session_hash` returned for that request.
 
-例如，Claude Code 的 Bash 调用可以直接发送下面的参数。工具名和参数来自当前 harness 提供的定义，调用方为每次调用提供新的独立 ID；p2mcp 保留传入的调用 ID，生成对应的 JSON 或 SSE 及结束事件。
+For a Claude Code Bash call, you can send the input below. Use tool names and arguments from the current harness definitions and generate an independent ID for every call. p2mcp preserves the supplied IDs and generates the corresponding JSON or SSE, including terminal events.
 
 ```json
 {"session_hash":"QkUjpfUTjLg","tool_calls":[{"id":"call_0f58f5945b844b6c9bffb4ce2aaf41c5","name":"Bash","arguments":{"command":"printf P2MCP_OK","description":"Check the bridge"}}]}
 ```
 
-### 控制 Codex 的工具循环
+### Drive Codex's tool loop
 
-先用完整工作目录筛选活跃请求，再调用 `receive` 并保留工具定义。Codex 的 `tools` 可以同时包含顶层函数、命名空间和自定义工具。调用命名空间内的工具时，将外层 `name` 放入 `namespace`，内层工具名放入 `name`；按原值传递两个字段。
+Filter active requests by the full working directory, call `receive`, and keep the tool definitions. Codex's `tools` can include top-level functions, namespaces, and custom tools. To call a namespaced tool, put the outer `name` in `namespace` and the inner tool name in `name`. Pass both values as supplied.
 
-快捷 `tool_calls` 支持以下形式：
+Shortcut `tool_calls` support these formats.
 
-| 类型 | 字段 | 编码 |
+| Type | Fields | Encoding |
 | --- | --- | --- |
-| 函数 | `id`、`name`、`arguments`；`type` 可省略或为 `"function"` | `function_call`，参数编码为 JSON 字符串 |
-| 自定义工具 | `id`、`name`、`type: "custom"`、`input` | `custom_tool_call`，`input` 保留换行、引号和 Unicode 原文 |
-| 命名空间 | 在上述调用中增加 `namespace` | 保留原生命名空间字段 |
+| Function | `id`, `name`, and `arguments`. Omit `type` or set it to `"function"`. | `function_call` with arguments encoded as a JSON string |
+| Custom tool | `id`, `name`, `type: "custom"`, and `input` | `custom_tool_call` preserving line breaks, quotes, and Unicode in `input` |
+| Namespaced tool | Add `namespace` to the call | Preserves the native namespace field |
 
-函数调用使用 `arguments`，自定义工具使用 `input`，两者互斥。命名空间和自定义工具用于 OpenAI Responses；其他协议遇到这些扩展会返回明确错误，并保留活跃请求供修正。文本与工具混合响应同时支持 Anthropic Messages 和 OpenAI Responses。
+Use `arguments` for functions and `input` for custom tools. Choose only one per call. OpenAI Responses supports namespaces and custom tools. Other protocols reject those extensions with an error and keep the active request available for correction. Both Anthropic Messages and OpenAI Responses support combined text and tool calls.
 
-例如，在一次回复中说明进度并让 Codex 运行它当前提供的 `exec_command`：
+A single reply can report progress and invoke Codex's current `exec_command`.
 
 ```json
 {
   "session_hash": "QkUjpfUTjLg",
-  "text": "先检查当前工作目录。",
+  "text": "I'll check the current working directory first.",
   "tool_calls": [
     {
       "id": "call_pwd",
@@ -313,7 +315,7 @@ call /p2mcp receive {"conversation_id":"CONVERSATION_ID","cursor":"PREVIOUS_CURS
 }
 ```
 
-命名空间工具项可以写为 `{"id":"call_inspect","namespace":"mcp__example","name":"inspect","arguments":{"path":"."}}`。`mcp__example` 和 `inspect` 是示例名，实际值取自本次 `receive` 返回的定义。对于 Codex 提供的 `apply_patch` 自定义工具，直接发送补丁文本：
+A namespaced call can look like `{"id":"call_inspect","namespace":"mcp__example","name":"inspect","arguments":{"path":"."}}`. Replace the example names with the definitions from the current `receive` result. For Codex's custom `apply_patch` tool, pass the patch as raw text.
 
 ```json
 {
@@ -329,20 +331,20 @@ call /p2mcp receive {"conversation_id":"CONVERSATION_ID","cursor":"PREVIOUS_CURS
 }
 ```
 
-Codex 执行后会发出下一次模型请求。再次筛选同一会话的活跃请求，调用 `receive`，按 `call_id` 检查历史中的 `function_call_output` 或 `custom_tool_call_output`；根据真实结果继续调用工具，完成后发送仅含 `text` 的回复。每轮使用新请求返回的 `request_id` 或 `session_hash`。工具权限和审批仍由原 Codex 会话处理。
+Codex sends another model request after running the tools. Find the active request in the same conversation, call `receive`, and check its history for matching `function_call_output` or `custom_tool_call_output` entries by `call_id`. Continue based on the actual results and send a text-only reply when the task is done. Use the new request's `request_id` or `session_hash` on each turn. The original Codex session handles tool permissions and approvals.
 
-这些字段对齐 [Codex 0.174.0 的原生响应类型](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/protocol/src/models.rs)与[工具声明](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tools/src/responses_api.rs)。快捷回复自动生成 JSON 或带完整终止事件的 SSE；需要其他原生事件时仍可使用 `response_sse`。
+These fields follow Codex 0.174.0's native response types and tool declarations. Shortcut replies generate JSON or SSE with terminal events. Use `response_sse` when you need other native events. [Response types](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/protocol/src/models.rs) · [Tool declarations](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tools/src/responses_api.rs)
 
-### 控制 Claude Code 的工具循环
+### Drive Claude Code's tool loop
 
-`p2mcp wrap claude` 使用 Anthropic Messages 原生接口。会话标识优先采用显式请求头；也兼容实测 Claude Code 2.1.334 的 `metadata.user_id` JSON 封装，只提取有效的 `session_id` UUID，不将普通 user/account 标识当作会话。缺少可靠会话标识时仍返回完整视图，不创建 cursor。首次 `receive` 保留工具定义和 `cursor`；工具名称、参数及权限以当前 Claude Code 请求为准。
+`p2mcp wrap claude` uses native Anthropic Messages. Explicit headers take precedence for identifying a session. p2mcp also handles the JSON envelope in `metadata.user_id` observed in Claude Code 2.1.334 and extracts a valid `session_id` UUID from it. User and account IDs are ignored for session matching. Without a reliable session ID, `receive` returns a full view without a cursor. Keep the tool definitions and `cursor` from the first `receive`. The current Claude Code request determines tool names, arguments, and permissions.
 
-为 Claude Code 的每个工具调用独立生成 UUID ID，并在整个会话中保持唯一，例如 `call_p2mcp_` 加上新生成的 `uuid.uuid4().hex`。不要在先前的 ID 后追加后缀来派生新 ID。下面的 ID 仅作示例，实际调用时应重新生成。一次 `respond` 可以先提供进度文本，再给出多个互相独立的工具调用：
+Generate an independent UUID-based ID for each Claude Code tool call and keep IDs unique throughout the session. For example, use `call_p2mcp_` followed by a fresh `uuid.uuid4().hex`. Create each ID independently of all previous IDs. The IDs below are examples. One `respond` can send progress text followed by multiple independent tool calls.
 
 ```json
 {
   "session_hash": "QkUjpfUTjLg",
-  "text": "先检查当前目录和仓库状态。",
+  "text": "I'll check the working directory and repository status first.",
   "tool_calls": [
     {"id":"call_p2mcp_9e26850020fb40899a21fbee64789900","name":"Bash","arguments":{"command":"pwd","description":"Read the working directory"}},
     {"id":"call_p2mcp_a3cd6bdff149405892cb4d2d7c4f0afc","name":"Bash","arguments":{"command":"git status --short","description":"Read repository status"}}
@@ -350,88 +352,88 @@ Codex 执行后会发出下一次模型请求。再次筛选同一会话的活�
 }
 ```
 
-p2mcp 保留每个调用的 `id`、`name` 和对象参数，生成按顺序排列的 `text`/`tool_use` 内容，并以 `stop_reason: "tool_use"` 交回工具执行。流式回复包含完整的 `message_start`、内容块事件、`input_json_delta`、`message_delta` 和 `message_stop`。这些字段遵循 [Anthropic 工具循环](https://platform.claude.com/docs/en/agents-and-tools/tool-use/how-tool-use-works)和[流式协议](https://platform.claude.com/docs/en/build-with-claude/streaming)。
+p2mcp preserves each call's `id`, `name`, and argument object. It emits ordered `text` and `tool_use` blocks and ends with `stop_reason: "tool_use"`. Streamed replies include `message_start`, content block events, `input_json_delta`, `message_delta`, and `message_stop`. [Anthropic tool-use flow](https://platform.claude.com/docs/en/agents-and-tools/tool-use/how-tool-use-works) · [Streaming protocol](https://platform.claude.com/docs/en/build-with-claude/streaming)
 
-Claude Code 执行后，再次读取同一会话的新请求，用 `tool_use_id` 逐项核对用户消息中的 `tool_result`，包括 `is_error`。每轮使用新的请求标识，沿用 `cursor` 省略未变的历史、系统提示和工具定义；完整重读仍可省略 `cursor` 并传 `include_tools: true`。任务完成后发送仅含 `text` 的回复，结束原生一轮。快捷回复不生成计费统计，Anthropic 必需的 usage 字段保持零值；要携带真实 usage 或其他原生块，可使用完整原生响应。
+After Claude Code runs the tools, read the new request from the same session. Match each user-message `tool_result` by `tool_use_id` and check `is_error`. Use a fresh request ID each turn and reuse the `cursor` to omit unchanged history, system prompts, and tool definitions. For a full reread, omit the cursor and pass `include_tools: true`. End the turn with a text-only reply. Anthropic's required usage fields are zero in shortcut replies because p2mcp has no usage figures to report. Use a full native response to supply actual usage or additional native blocks.
 
-只验证 Claude Code 的实际工具闭环：
+To run only the Claude Code tool round-trip test, use the following command.
 
 ```sh
 python3 tests/harnesses.py target/debug/p2mcp --harnesses claude
 ```
 
-若命令管理器的 shim 在临时 XDG 目录中尝试重新安装程序，先在原环境中定位已经安装的 Claude 可执行文件，再给测试增加 `--claude-bin /absolute/path/to/claude`。此选项只修改临时测试配置中的 `program`，版本检查和实际启动使用同一文件。
+If a version manager's shim tries to reinstall Claude in the temporary XDG directory, find the already installed executable and pass `--claude-bin /absolute/path/to/claude`. The option changes `program` only in the temporary test configuration, and the version check and launch use that same executable.
 
-该测试通过已安装的 Claude CLI 运行两个独立 Bash 命令，检查进度文本、工具结果 ID、partial stream 事件、cursor 增量体积和退出码；所有回复由本地 MCP 测试端提供。CLI 使用临时配置，测试同时检查配置文件没有被包装器改写。
+The test runs two independent Bash commands with the installed Claude CLI. It checks progress text, tool result IDs, partial stream events, cursor delta size, and the exit code. A local MCP test client provides all replies. The CLI uses a temporary configuration, and the test checks that the wrapper leaves that file intact.
 
-默认 `--claude-tool-mode parallel` 在同一原生回复中发出两个工具，严格要求下一次 API 请求包含两个成功结果。串行模式将两个工具分成两次完整的原生往返：
+The default `--claude-tool-mode parallel` sends both calls in one native reply and requires two successful results in the next API request. Serial mode uses a separate round trip for each tool.
 
 ```sh
 python3 tests/harnesses.py target/debug/p2mcp --harnesses claude --claude-tool-mode serial
 ```
 
-Claude Code 2.1.334 已通过这两种实际 CLI 测试：并行模式在一轮中完成两个 Bash 工具，串行模式在两轮中完成同样的两个工具；每次都检查原生 API 的匹配结果、`is_error`、进度文本和流事件，最终回复显示且进程退出码为 0。并行模式观察到 18 个 partial events，串行模式为 24 个。使用独立 UUID ID 的一次测试中，完整与增量 `receive` 的 JSON UTF-8 字节数如下；这些数值描述该请求的传输体积，不是模型 token、耗时或计费统计。
+Claude Code 2.1.334 passed both CLI tests. Parallel mode completed both Bash calls in one turn and serial mode completed them in two. Both tests verified matching native tool results, `is_error`, progress text, stream events, final output, and exit code 0. Parallel mode emitted 18 partial events, and serial mode emitted 24. The following measurements are UTF-8 JSON byte counts for full and incremental `receive` replies from one run with independent UUID-based IDs.
 
-| 测试模式 | `history_offset` | 完整 `receive` 字节数 | 增量 `receive` 字节数 |
+| Mode | `history_offset` | Full `receive` bytes | Incremental `receive` bytes |
 | --- | ---: | ---: | ---: |
-| 并行，两工具一轮 | 2 | 15,502 | 2,229 |
-| 串行，第一轮 | 2 | 15,087 | 1,814 |
-| 串行，第二轮 | 4 | 15,650 | 1,822 |
+| Parallel, two tools in one turn | 2 | 15,502 | 2,229 |
+| Serial, first turn | 2 | 15,087 | 1,814 |
+| Serial, second turn | 4 | 15,650 | 1,822 |
 
-工具 ID 的独立性是这次客户端测试中的兼容性边界。此前将第二个 ID 写成第一个 ID 加 `_2` 时，两个 Bash 都实际完成，但 Claude Code 2.1.334 在下一次 API 请求中把第二个结果换成 `[Tool result missing due to internal error]`，并行和串行都出现过；只将第二个 ID 改为独立、等长的 UUID 后，两种模式均通过。p2mcp 保留调用方提供的完整 ID，不做改写；测试也始终要求真实 API 工具反馈成功。
+In an earlier test, deriving the second ID by appending `_2` to the first caused Claude Code 2.1.334 to replace the second result with `[Tool result missing due to internal error]` in both modes, even though both Bash commands completed. Both modes passed once the second ID changed to an independent UUID-based ID of the same length. p2mcp preserves caller-supplied IDs, and the tests require successful results in the native API payload.
 
-排查客户端聚合问题时可加 `--claude-debug-log`，日志只写入临时隔离目录，失败时仅打印固定诊断标签、消息角色及测试工具 ID，不输出原始调试日志。
+Use `--claude-debug-log` to diagnose client-side result handling. The test writes the log to its temporary directory and prints only fixed diagnostic labels, message roles, and test tool IDs on failure.
 
-`request_id` 标识单次模型请求，`session_id` 是兼容名称。按单次请求调用 `receive` 或 `respond` 时，传入 `list_sessions` 枚举出的请求 ID；沿用已确认的稳定会话时，`receive` 也可直接使用 `conversation_id`。
+`request_id` identifies an individual model request. `session_id` is its compatibility alias. For a per-request `receive` or `respond`, pass the ID returned by `list_sessions`. To follow a known conversation, you can pass its `conversation_id` directly to `receive`.
 
 ```json
 {"request_id":"89b13d6e-a71f-4e58-a1ba-bda7268d35de"}
 ```
 
-成功后返回 11 字符的 `session_hash`。同一个请求的后续调用只需传短哈希和工具需要的其他参数，例如给 `respond` 传 `{"session_hash":"QkUjpfUTjLg","text":"收到"}`。请求结束且缓冲已取走后，短哈希失效。超时、断开或已回复的请求不能再次回复。
+The response includes an 11-character `session_hash`. To refer to the same request later, use the hash with the tool's other arguments. For example, pass `{"session_hash":"QkUjpfUTjLg","text":"Got it."}` to `respond`. The hash expires after the request ends and its buffered copy is consumed. Only requests still awaiting a reply accept responses.
 
-首次接收请求时保留默认的完整输出。如果调用方已经掌握当前工具定义，可给后续 `receive` 传入 `"include_tools": false`，只省略原生请求的 `tools` 字段，完整保留输入历史和其他字段。此时每条请求外层增加 `tools_count`，表示原生工具数组项数；命名空间按一项计数。请求活跃期间可以重新完整读取。更换插件、MCP 配置或恢复到新会话时应重新完整接收；工具数量相同也可能包含不同定义。
+Keep the default full output on the first `receive`. If you already have the current tool definitions, set `"include_tools": false` on subsequent calls to omit the native `tools` field and keep the full input history and other fields. Each request then has an outer `tools_count` with the number of native tool entries. A namespace counts as one entry. You can reread the full request while it is active. Take a new full reading when changing plugins, changing MCP configuration, or resuming into a new session. The same count can refer to different tool definitions.
 
-`include_tools` 省略时跟随 cursor 自动去重，设为 `true` 时强制返回工具定义，设为 `false` 时省略工具定义并从新 cursor 的已知字段中移除。没有可识别的会话 ID 时始终返回完整视图，`cursor` 为 `null`。
+Omitting `include_tools` lets the cursor omit tool definitions it already covers. Setting it to `true` forces their inclusion. Setting it to `false` omits them and removes them from the new cursor's known fields. Without a recognized session ID, `receive` always returns a full view with `cursor: null`.
 
-如果调用方保留了上一轮完整上下文，可在下次 `receive` 传回返回的 `cursor`。p2mcp 校验会话、协议及整段历史前缀后，返回 `view: "delta"`、`history_offset` 和新增消息。只有 `omitted_fields` 列出的字段沿用旧值；其他字段以本次请求为准。工具或指令发生变化时会重新发送；历史被压缩、改写、换会话或 cursor 无效时回退到 `view: "full"` 并给出 `reset_reason`。调用方自身丢失上下文后应省略 cursor，重新读取完整请求。活跃期间也可用同一 `session_hash`、省略 cursor 并传 `include_tools: true` 补读完整工具定义。
+If you kept the previous turn's complete context, pass its `cursor` to the next `receive`. p2mcp checks the conversation, protocol, and full history prefix, then returns `view: "delta"`, `history_offset`, and new messages. Reuse previous values only for fields listed in `omitted_fields`. The current response supplies every other field. Changed tools or instructions are sent again. Compacted or rewritten history, a different conversation, or an invalid cursor yields `view: "full"` and a `reset_reason`. If you lose your local context, omit the cursor for a full read. While the request is active, you can also reread the tools using the same `session_hash` without a cursor and with `include_tools: true`.
 
-Anthropic 历史指纹只忽略 `messages[].content[]` 内容块自身的 `cache_control` 缓存提示，因此 Claude Code 将缓存断点移至新消息时仍可继续增量读取。文本、工具 ID、参数、结果和错误状态仍参与校验，工具参数及嵌套数据内的同名字段也保留。完整读取返回原始请求；需要当前缓存断点的精确位置时，应省略 `cursor` 重读。缓存提示用途见 [Anthropic prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)。
+Anthropic history fingerprints ignore the `cache_control` hint on each `messages[].content[]` block itself. This allows Claude Code to move a cache breakpoint to newer messages without invalidating the delta. Text, tool IDs, arguments, results, and error flags remain part of validation, as do fields named `cache_control` inside tool arguments or nested data. A full read returns the original request. Omit the cursor if you need the exact current breakpoint positions. [Anthropic prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
 
-`conversation_id` 用来关联同一会话的多次请求。p2mcp 优先读取 `X-P2MCP-Conversation-Id`，然后读取 Codex 的 `thread-id`、`session-id`，并兼容旧的 `session_id` 和 Claude Code 会话头。缺少有效请求头时，再读取 `client_metadata` 中的 `thread_id`、`session_id` 或字符串化的 `x-codex-turn-metadata`。无效或超过 256 字节的标识会被跳过。同一会话的不同模型请求仍有独立的 `request_id`。
+`conversation_id` connects requests across turns of the same harness session. p2mcp checks the `X-P2MCP-Conversation-Id` header first, then Codex's `thread-id` and `session-id`. It also accepts the legacy `session_id` and Claude Code session headers. When no valid header is available, it checks `client_metadata` for `thread_id`, `session_id`, or JSON-encoded `x-codex-turn-metadata`. It skips invalid identifiers and identifiers longer than 256 bytes. Each request in the conversation has its own `request_id`.
 
-原生 Responses SSE 的完成事件需要包含字符串 `response.id`。格式错误的回复会返回 MCP 错误并保留活跃请求，调用方可修正后再次回复。等待超时会向 Codex 返回包含具体原因的 `response.failed` 事件。
+A native Responses SSE completion event must contain a string `response.id`. A malformed reply returns an MCP error and keeps the request active for a corrected reply. On timeout, Codex receives a `response.failed` event with the reason.
 
-缓冲区在进程内维护。harness 断开或超时后，未取走的请求仍可由 `receive` 读到，并标记 `active: false`。超时由 `response_timeout_secs` 控制，默认 300 秒。每个模型最多积压 64 条请求，未完成请求与未读缓冲共享 16 MiB 原始正文预算，最多 32 个请求同时等待。单个请求体上限为 4 MiB。新请求需要空间时，按入队顺序移除最早的已结束缓冲，直到有足够空间。活跃请求触及限制而无法腾出足够空间时，新请求收到 HTTP 429。读取活跃请求后仍保留其正文，方便重读，因此单纯读取不会提前释放这部分预算。
+p2mcp buffers requests in memory. An unread request remains available through `receive` with `active: false` after a harness disconnects or times out. Set `response_timeout_secs` to change the default 300-second timeout. Each model can buffer up to 64 requests, with up to 32 awaiting responses. Pending and unread requests share a 16 MiB raw-body budget, and each request body is limited to 4 MiB. When a new request needs space, the oldest ended requests are evicted first. If active requests leave too little space, the new request receives HTTP 429. Reading an active request keeps its body available for rereading and continues to count it toward the budget.
 
-## 多项目和多会话
+## Multiple projects and conversations
 
-`list_sessions` 为每个待处理请求返回工作目录、工作区根目录和用户文本摘录，便于从同一模型的多个会话中找到当前项目。`request_id` 仍标识单次模型请求，`conversation_id` 用来关联同一 harness 会话的多轮请求。
+`list_sessions` gives the working directory, workspace roots, and a user-text excerpt for each pending request. Use them to find the current project when multiple conversations use the same model. `request_id` identifies the individual request and `conversation_id` connects requests from the same harness session.
 
-| 字段 | 含义 |
+| Field | Meaning |
 | --- | --- |
-| `cwd` | 请求提供的当前工作目录；缺少有效信息时为 `null` |
-| `cwd_source` | 工作目录来源：`header`、`client_metadata`、`codex_turn_metadata` 或 `environment_context` |
-| `workspace_roots` | 排序、去重后的工作区根目录路径，最多列出 32 项 |
-| `preview` | 最近用户文本的简短摘录，折叠空白并限制长度；跳过工具结果、图片和环境说明 |
-| `active` | 原请求仍在等待回复 |
-| `buffered` | 原请求正文仍在未读队列中 |
+| `cwd` | Working directory supplied by the request, or `null` if unavailable |
+| `cwd_source` | Source of the working directory, one of `header`, `client_metadata`, `codex_turn_metadata`, or `environment_context` |
+| `workspace_roots` | Sorted, deduplicated workspace root paths, up to 32 |
+| `preview` | Length-limited excerpt of the latest user text with collapsed whitespace. Skips tool results, images, and environment notes. |
+| `active` | The request is still awaiting a reply |
+| `buffered` | The raw request body is still in the unread queue |
 
-工作目录优先读取 `X-P2MCP-Cwd` 请求头，再读取 `client_metadata.cwd`、Codex turn metadata 的 `cwd`，最后读取独立环境块中的 `<cwd>`。Codex 的 `client_metadata.x-codex-turn-metadata` 可以是 JSON 字符串；其中 `workspaces` 的键会成为工作区根目录，值中的仓库地址和提交信息不会加入会话列表。多个根目录分别列出，不会选取第一项充当工作目录。
+For the working directory, p2mcp checks `X-P2MCP-Cwd`, `client_metadata.cwd`, the `cwd` in Codex turn metadata, and then `<cwd>` in a standalone environment block. Codex can send `client_metadata.x-codex-turn-metadata` as a JSON string. Its `workspaces` keys become workspace roots. The session list omits repository URLs and commit information from the values. It lists each root independently of the working directory.
 
-`workspace` 按完整路径精确匹配 `cwd` 或任意一个 `workspace_roots` 条目。下面的调用只列出 p2mcp 项目仍在等待回复的请求。
+`workspace` matches an exact full path in `cwd` or `workspace_roots`. This example lists only requests still awaiting a reply for the p2mcp project.
 
 ```json
 {"workspace":"/work/p2mcp","active":true}
 ```
 
-筛选条件可以组合使用。`model_id`、`conversation_id`、`workspace`、`active` 和 `buffered` 都必须同时匹配；没有匹配项时返回空列表。使用完整路径可区分不同位置的同名目录，例如 `/work/customer-a/app` 与 `/work/customer-b/app`。
+All supplied filters must match, including `model_id`, `conversation_id`, `workspace`, `active`, and `buffered`. No matches produce an empty list. Use full paths to distinguish directories with the same name, such as `/work/customer-a/app` and `/work/customer-b/app`.
 
-读取一个活跃请求后，它会变为 `active: true, buffered: false`，可以继续用该请求的 `session_hash` 重读或回复。断开、超时或已回复的未读请求则可能为 `active: false, buffered: true`，适合用来检查遗留缓冲。列表里的目录和摘录用于识别请求；`receive` 和 `respond` 始终使用明确的 `request_id` 或 `session_hash`。
+Reading an active request sets `active: true, buffered: false`. You can still reread or reply using its `session_hash`. An unread request that disconnected, timed out, or received a reply may show `active: false, buffered: true`. Paths and excerpts help you find the request. For a per-request read or reply, use its `request_id` or `session_hash`.
 
-跨轮次使用 `cursor` 时，p2mcp 同时校验模型、协议、会话和项目上下文。同一项目、同一会话的历史前缀保持不变时，可以继续接收增量；模型、工作目录、工作区根目录或会话改变时，会重新返回完整视图。缺少会话标识时保持完整视图，`cursor` 为 `null`。调用方应分别保留各个会话的上下文和 cursor，自身上下文丢失后省略 cursor 重新接收。
+Across turns, p2mcp checks the cursor against the model, protocol, conversation, and project context. With the same project and conversation and an unchanged history prefix, you can keep receiving deltas. Changes to the model, working directory, workspace roots, or conversation return a full view. Without a conversation ID, you get a full view and `cursor: null`. Keep context and cursors separately for each conversation. Omit the cursor whenever you need a full reread after losing the context.
 
-## 本地验证
+## Local verification
 
 ```bash
 cargo build --locked
@@ -443,41 +445,41 @@ python tests/profiles.py "$P2MCP_TEST_BIN"
 python tests/install.py "$P2MCP_TEST_BIN"
 ```
 
-`tests/smoke.py` 覆盖 OpenAI Responses、OpenAI Chat、Anthropic Messages、HTTP 和 stdio、会话与项目筛选、跨项目 cursor 隔离、增量与完整重读、并行工具调用、大参数及转义文本、错误回复修正、超时和配置热重载。它会打印重复上下文样例的 UTF-8 正文字节数和增量响应字节数；该数值用于比较传输体积。
+`tests/smoke.py` covers OpenAI Responses, OpenAI Chat, Anthropic Messages, HTTP and stdio, conversation and project filters, cursor isolation between projects, incremental and full rereads, parallel tool calls, large arguments and escaped text, correction of malformed replies, timeouts, and configuration reloads. It prints UTF-8 byte counts for repeated-context request bodies and incremental responses so you can compare their wire sizes.
 
-`tests/gemini.py` 检查 Google 原生模型目录、认证、文本和并行工具、JSON/SSE 回复修正、保活帧及超时。`tests/profiles.py` 检查八个启动配置的参数、环境变量、JSON 转义、`--` 后的字面参数和 pi 扩展缓存，无需安装对应 CLI。`tests/install.py` 使用真实命令检查配置重置、首次安装、重复执行后的内容和修改时间、冲突与无效配置。`cargo test --locked` 进一步检查请求重读、正文预算、项目元数据提取和安装文件的权限、符号链接等边界。
+`tests/gemini.py` checks the native Google model catalog, authentication, text and parallel tools, JSON and SSE reply correction, keepalives, and timeouts. `tests/profiles.py` checks arguments and environment variables for eight launch profiles, JSON escaping, literal arguments after `--`, and caching of the pi extension. It runs without the harness CLIs. `tests/install.py` uses the real commands to check configuration reset, first-time installation, idempotent content and modification times, conflicts, and invalid configuration. `cargo test --locked` also checks rereads, body budgets, project metadata extraction, and installation cases such as permissions and symlinks.
 
-安装对应 harness 后，可运行原生工具闭环测试：
+Install the corresponding harnesses before running their native tool round-trip tests.
 
 ```bash
 python tests/harnesses.py "$P2MCP_TEST_BIN" --harnesses \
   codex claude opencode pi pi:responses pi:messages qwen goose continue aider
 ```
 
-测试使用独立服务、临时配置和本地 MCP 确定性回复。Codex、Claude Code、OpenCode、Pi、Qwen Code、Goose、Continue 会实际执行工具、回传结果、显示最终文本并正常退出。Pi 分别检查 Chat、Responses 和 Anthropic。Aider 使用原生文本编辑格式修改临时文件，再通过下一轮请求读回文件内容。测试不会调用真实上游模型。
+The tests use isolated services, temporary configurations, and deterministic replies from a local MCP client. Codex, Claude Code, OpenCode, pi, Qwen Code, Goose, and Continue run tools, report results, print the final answer, and exit successfully. pi is checked with Chat, Responses, and Anthropic. Aider edits a temporary file using its native text edit format, then reads the result back in the next turn. All model replies come from the local test client.
 
-[0.1.9 实测记录](docs/validation-0.1.9.json) 保存了 Linux x86_64 上九种 harness、十一条协议用例的版本和结果。每项输出实际 CLI 版本、协议、工具执行或文件编辑结果和退出码；缺少 CLI 或任一闭环失败时，测试返回非零。可用 `--harnesses` 只检查本次改动影响的程序。如果通过 mise 等工具管理器安装，先让对应版本就绪，并使用能在临时配置目录下正常启动的可执行路径。
+The [0.1.9 verification record](docs/validation-0.1.9.json) includes versions and results for nine harnesses and eleven protocol cases on Linux x86_64. Each case prints the actual CLI version, protocol, tool result or file edit, and exit code. The test exits nonzero if a CLI is missing or a round trip fails. Use `--harnesses` to select the programs affected by a change. When using a version manager such as mise, install the required version first and use an executable path that works with a temporary configuration directory.
 
-分发与安装验收：
+To check distribution and installation, run the following tests.
 
 ```bash
 python tests/distribution.py
 python tests/distribution.py --release-archive /path/to/p2mcp-x86_64-unknown-linux-musl.tar.gz
 ```
 
-第一条使用离线制品检查四个平台映射、重复安装、配置保留、校验失败和 AUR 元数据；第二条安装真实发行包并运行其中的二进制。
+The first command uses offline fixtures to test all four platform mappings, repeated installs, configuration preservation, checksum failures, and AUR metadata. The second installs a real release archive and runs its binary.
 
-`python tests/interactive.py PATH_TO_P2MCP` 使用临时配置和本地测试插件，启动 Claude Code 原生交互终端，验证插件斜杠命令、ToolSearch、MCP 工具、`/compact` 后继续调用 Bash，以及模型、插件和 MCP 菜单。测试结束会清理临时实例和配置。
+`python tests/interactive.py PATH_TO_P2MCP` starts a native Claude Code terminal with a temporary configuration and a local test plugin. It checks plugin slash commands, ToolSearch, MCP tools, Bash calls after `/compact`, and the model, plugin, and MCP menus. It removes the temporary instances and configuration when it finishes.
 
-`python tests/compaction.py PATH_TO_P2MCP` 启动独立的 Codex 会话，用较低的测试阈值和大量真实命令输出触发自动压缩，验证同一轮任务携带摘要继续执行，保留原始任务并移除大段旧输出。
+`python tests/compaction.py PATH_TO_P2MCP` starts an isolated Codex session. It uses a low test threshold and large real command output to trigger automatic compaction. The test checks that the same turn continues with a summary, retains the original task, and drops large portions of old output.
 
-## 发布与 AUR
+## Releases and AUR
 
-[Release 工作流](.github/workflows/release.yml) 在推送 `v*` 标签时启动，也可以手动选择已有标签。普通源码推送不触发发布。标签必须与 `Cargo.toml` 的版本一致；提交前完成上面的本地验证。
+The [release workflow](.github/workflows/release.yml) runs when a `v*` tag is pushed. It can also run manually for an existing tag. A source push alone does not trigger a release. The tag must match the version in `Cargo.toml`. Run the local checks above before committing.
 
-工作流在 Linux x86_64、Linux aarch64、macOS Intel 和 macOS Apple Silicon 原生 runner 上构建，逐个平台安装并运行生成的发行包。四个目标全部通过后，才发布包含二进制包、安装脚本和 `SHA256SUMS` 的 GitHub Release。上传阶段使用 draft，上传完整后公开；已经公开的版本不覆盖制品。
+The workflow builds on native runners for Linux x86_64, Linux aarch64, macOS Intel, and macOS Apple Silicon. Each runner installs and executes its archive. After all four targets pass, the workflow publishes a GitHub Release containing the archives, installer, and `SHA256SUMS`. It uploads to a draft and makes it public after the upload completes. Published assets are immutable in the release workflow.
 
-AUR 自动更新需要仓库 secrets `AUR_SSH_PRIVATE_KEY` 和 `AUR_KNOWN_HOSTS`。配置后，发布成功会同步 `p2mcp` 包的版本、源码 SHA256、PKGBUILD 和 .SRCINFO。未配置时，工作流给出手动更新命令：
+Automatic AUR updates require the `AUR_SSH_PRIVATE_KEY` and `AUR_KNOWN_HOSTS` repository secrets. With both configured, a successful release updates the version, source SHA-256, PKGBUILD, and .SRCINFO for the `p2mcp` package. The workflow prints the manual command when those secrets are unavailable.
 
 ```bash
 python3 scripts/release.py aur \
@@ -485,4 +487,4 @@ python3 scripts/release.py aur \
   --checkout /path/to/p2mcp-aur
 ```
 
-更新脚本要求已有、干净的 AUR checkout，验证仓库地址和下载源码内的版本，再生成包信息。检查差异后，在这个 AUR 仓库提交并推送。已有标签源码包可通过 `--source-archive FILE` 复用，避免重复下载。
+The updater requires an existing, clean AUR checkout. It validates the repository URL and the version in the downloaded source before generating package metadata. Review the diff, then commit and push from that AUR repository. To reuse an existing source archive for the tag, pass `--source-archive FILE`.
