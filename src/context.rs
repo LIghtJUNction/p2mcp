@@ -11,7 +11,7 @@ const MAX_WORKSPACES: usize = 32;
 const PREVIEW_CHARS: usize = 160;
 
 /// Client-provided context for finding requests, never a filesystem authority.
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct RequestContext {
     pub conversation_id: Option<String>,
     pub cwd: Option<String>,

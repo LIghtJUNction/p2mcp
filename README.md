@@ -261,6 +261,7 @@ HTTP and stdio expose the same five tools. MCP's `tools/list` returns each tool'
 | `inspect_request` | `limit` | Integer | Maximum page text bytes; defaults to `16384`, accepts `1` through `65536` |
 | `receive` | `conversation_id` | String | Select the session's sole active request. May be combined with `model_id` or a request UUID assertion. Omit when using `session_hash`. |
 | `receive` | `cursor` | String | Optional cursor from the previous response for an incremental read |
+| `receive` | `wait_ms` | Integer | Wait up to 20,000 ms for an active request in the selected conversation |
 | `receive` | `include_tools` | Boolean | `true` includes tool definitions. `false` omits them. By default, the cursor determines which definitions to omit. |
 | `respond` | `text` | String | Assistant text encoded for the request's protocol and streaming mode |
 | `respond` | `tool_calls` | Array of objects | Tool calls with unique, nonempty IDs and nonempty names. Use an `arguments` object for function calls. OpenAI Responses also supports `namespace` and `type: "custom"` with raw string `input`. |
@@ -421,6 +422,8 @@ Anthropic history fingerprints ignore the `cache_control` hint on each `messages
 `conversation_id` connects requests across turns of the same harness session. p2mcp checks the `X-P2MCP-Conversation-Id` header first, then Codex's `thread-id` and `session-id`. It also accepts the legacy `session_id` and Claude Code session headers. When no valid header is available, it checks `client_metadata` for `thread_id`, `session_id`, or JSON-encoded `x-codex-turn-metadata`. It skips invalid identifiers and identifiers longer than 256 bytes. Each request in the conversation has its own `request_id`.
 
 A native Responses SSE completion event must contain a string `response.id`. A malformed reply returns an MCP error and keeps the request active for a corrected reply. On timeout, Codex receives a `response.failed` event with the reason.
+
+An identical streaming Responses retry within 60 seconds of a disconnect or timeout reopens the buffered request with its original ID and hash. Call `receive` with `conversation_id` and `wait_ms` to wait for a retry or the next turn. Through SSMCP, use the device path `/_hosts/DEVICE/p2mcp` to reach the same inbox. An active controller still needs to reply.
 
 p2mcp buffers requests in memory. An unread request remains available through `receive` with `active: false` after a harness disconnects or times out. Set `response_timeout_secs` to change the default 300-second timeout. Each model can buffer up to 64 requests, with up to 32 awaiting responses. Pending and unread requests share a 16 MiB raw-body budget, and each request body is limited to 4 MiB. When a new request needs space, the oldest ended requests are evicted first. If active requests leave too little space, the new request receives HTTP 429. Reading an active request keeps its body available for rereading and continues to count it toward the budget.
 

@@ -1,14 +1,17 @@
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::{Arc, Mutex, MutexGuard},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::oneshot;
+use tokio::{
+    sync::{Notify, oneshot},
+    time,
+};
 use uuid::Uuid;
 
 use crate::{
@@ -17,8 +20,10 @@ use crate::{
     wire::{Protocol, WireReply},
 };
 
+const RECONNECT_GRACE: Duration = Duration::from_secs(60);
+
 #[derive(Clone, Default)]
-pub(crate) struct Bridge(Arc<Mutex<State>>);
+pub(crate) struct Bridge(Arc<Mutex<State>>, Arc<Notify>);
 
 struct State {
     inboxes: BTreeMap<String, Inbox>,
@@ -50,6 +55,7 @@ struct Inbox {
 struct Buffered {
     request: Request,
     bytes: usize,
+    reconnect_until: Option<Instant>,
 }
 
 struct Pending {
@@ -85,7 +91,7 @@ pub(crate) struct SessionStatus {
     buffered: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(crate) struct Request {
     #[serde(flatten)]
     pub session: Session,
@@ -113,6 +119,14 @@ pub(crate) struct Waiting {
     bridge: Bridge,
     session: Session,
     pub receiver: oneshot::Receiver<WireReply>,
+}
+
+impl Session {
+    fn supports_reconnect(&self) -> bool {
+        self.protocol == Protocol::OpenaiResponses
+            && self.stream
+            && self.context.conversation_id.is_some()
+    }
 }
 
 impl Bridge {
@@ -168,6 +182,25 @@ impl Bridge {
         if inbox.pending.len() >= MAX_ACTIVE_REQUESTS {
             return Err(EnqueueError::Full);
         }
+        let now = Instant::now();
+        if let Some(entry) = inbox.buffered.iter_mut().rev().find(|entry| {
+            entry.reconnect_until.is_some_and(|deadline| now < deadline)
+                && entry.request.session.protocol == protocol
+                && entry.request.session.stream == stream
+                && entry.request.session.context == context
+                && entry.request.request == request
+        }) {
+            entry.reconnect_until = None;
+            entry.request.active = true;
+            let session = entry.request.session.clone();
+            let receiver = inbox.start(&session);
+            self.1.notify_waiters();
+            return Ok(Waiting {
+                bridge: self.clone(),
+                session,
+                receiver,
+            });
+        }
         for entry in inbox.make_room(bytes)? {
             let session = entry.request.session;
             hashes.remove(&session.session_hash);
@@ -190,15 +223,7 @@ impl Bridge {
                 .unwrap_or_default()
                 .as_secs(),
         };
-        let (sender, receiver) = oneshot::channel();
-        inbox.pending.insert(
-            session.session_id,
-            Pending {
-                session: session.clone(),
-                sender,
-                received: None,
-            },
-        );
+        let receiver = inbox.start(&session);
         inbox.buffered.push_back(Buffered {
             request: Request {
                 session: session.clone(),
@@ -206,9 +231,11 @@ impl Bridge {
                 active: true,
             },
             bytes,
+            reconnect_until: None,
         });
         inbox.request_bytes += bytes;
         requests.insert(request_id, model_id.into());
+        self.1.notify_waiters();
         Ok(Waiting {
             bridge: self.clone(),
             session,
@@ -323,12 +350,43 @@ impl Bridge {
         self.state().receive(model_id, session_id, None)
     }
 
+    pub async fn wait_for_conversation(
+        &self,
+        model_id: Option<&str>,
+        conversation_id: &str,
+        wait: Duration,
+    ) -> Result<Arc<Request>> {
+        let deadline = time::Instant::now() + wait;
+        loop {
+            let mut changed = std::pin::pin!(self.1.notified());
+            changed.as_mut().enable();
+            if let Some(request) = self.find_conversation(model_id, conversation_id, None)? {
+                return Ok(request);
+            }
+            if time::timeout_at(deadline, changed).await.is_err() {
+                bail!("no active harness request for conversation {conversation_id:?}");
+            }
+        }
+    }
+
     pub fn receive_conversation(
         &self,
         model_id: Option<&str>,
         conversation_id: &str,
         request_id: Option<Uuid>,
     ) -> Result<Arc<Request>> {
+        self.find_conversation(model_id, conversation_id, request_id)?
+            .with_context(|| {
+                format!("no active harness request for conversation {conversation_id:?}")
+            })
+    }
+
+    fn find_conversation(
+        &self,
+        model_id: Option<&str>,
+        conversation_id: &str,
+        request_id: Option<Uuid>,
+    ) -> Result<Option<Arc<Request>>> {
         ensure!(
             !conversation_id.trim().is_empty()
                 && conversation_id.len() <= 256
@@ -365,9 +423,9 @@ impl Bridge {
                 .filter(|(_, pending)| {
                     pending.session.context.conversation_id.as_deref() == Some(conversation_id)
                 });
-            let (model, pending) = matches.next().with_context(|| {
-                format!("no active harness request for conversation {conversation_id:?}")
-            })?;
+            let Some((model, pending)) = matches.next() else {
+                return Ok(None);
+            };
             ensure!(
                 matches.next().is_none(),
                 "multiple active harness requests match conversation {conversation_id:?}; provide request_id or narrow model_id"
@@ -375,7 +433,7 @@ impl Bridge {
             (model.clone(), pending.session.request_id)
         };
         // Selection, assertions and reading share the lock: a failed filter cannot consume a request.
-        state.receive(&model, id, Some(conversation_id))
+        state.receive(&model, id, Some(conversation_id)).map(Some)
     }
 
     pub fn session(&self, model_id: &str, session_id: Uuid) -> Result<Session> {
@@ -394,7 +452,8 @@ impl Bridge {
     }
 
     pub fn respond(&self, session: &Session, reply: WireReply) -> Result<()> {
-        let pending = self.remove(session);
+        let mut state = self.state();
+        let pending = state.finish(session, false);
         ensure!(
             pending.is_some_and(|pending| pending.sender.send(reply).is_ok()),
             "no active harness request for {} ({})",
@@ -430,23 +489,44 @@ impl Bridge {
             .cloned()
             .with_context(|| format!("no active or buffered harness request ({request_id})"))
     }
-
-    fn remove(&self, session: &Session) -> Option<Pending> {
-        let mut state = self.state();
-        let inbox = state.inboxes.get_mut(&session.model_id)?;
-        let pending = inbox.pending.remove(&session.session_id);
-        if let Some(received) = pending
-            .as_ref()
-            .and_then(|pending| pending.received.as_ref())
-        {
-            inbox.request_bytes -= received.bytes;
-        }
-        state.prune(session);
-        pending
-    }
 }
 
 impl State {
+    fn finish(&mut self, session: &Session, disconnected: bool) -> Option<Pending> {
+        let inbox = self.inboxes.get_mut(&session.model_id)?;
+        let mut pending = inbox.pending.remove(&session.request_id)?;
+        let reconnect_until = (disconnected && session.supports_reconnect())
+            .then(|| Instant::now() + RECONNECT_GRACE);
+        if let Some(received) = pending.received.take() {
+            inbox.request_bytes -= received.bytes;
+            if reconnect_until.is_some()
+                && let Ok(evictions) = inbox.make_room(received.bytes)
+            {
+                for entry in evictions {
+                    self.hashes.remove(&entry.request.session.session_hash);
+                    self.requests.remove(&entry.request.session.request_id);
+                }
+                let mut request = Arc::unwrap_or_clone(received.request);
+                request.active = false;
+                inbox.buffered.push_back(Buffered {
+                    request,
+                    bytes: received.bytes,
+                    reconnect_until,
+                });
+                inbox.request_bytes += received.bytes;
+            }
+        } else if let Some(entry) = inbox
+            .buffered
+            .iter_mut()
+            .find(|entry| entry.request.session.request_id == session.request_id)
+        {
+            entry.request.active = false;
+            entry.reconnect_until = reconnect_until;
+        }
+        self.prune(session);
+        Some(pending)
+    }
+
     fn receive(
         &mut self,
         model_id: &str,
@@ -486,7 +566,10 @@ impl State {
             .iter()
             .position(|entry| entry.request.session.session_id == session_id)
             .and_then(|index| inbox.buffered.remove(index));
-        let Some(Buffered { mut request, bytes }) = queued else {
+        let Some(Buffered {
+            mut request, bytes, ..
+        }) = queued
+        else {
             bail!("no buffered harness request for {model_id} ({session_id})");
         };
 
@@ -530,10 +613,20 @@ impl State {
 }
 
 impl Inbox {
-    fn make_room(
-        &mut self,
-        bytes: usize,
-    ) -> Result<impl Iterator<Item = Buffered> + '_, EnqueueError> {
+    fn start(&mut self, session: &Session) -> oneshot::Receiver<WireReply> {
+        let (sender, receiver) = oneshot::channel();
+        self.pending.insert(
+            session.request_id,
+            Pending {
+                session: session.clone(),
+                sender,
+                received: None,
+            },
+        );
+        receiver
+    }
+
+    fn make_room(&mut self, bytes: usize) -> Result<Vec<Buffered>, EnqueueError> {
         let mut total = self.request_bytes + bytes;
         let mut count = self.buffered.len() + 1;
         let mut evictions = Vec::new();
@@ -553,14 +646,18 @@ impl Inbox {
         if total > MAX_QUEUE_BYTES || count > MAX_QUEUE_REQUESTS {
             return Err(EnqueueError::Full);
         }
-        Ok(evictions.into_iter().rev().map(|index| {
-            let entry = self
-                .buffered
-                .remove(index)
-                .expect("buffered eviction index");
-            self.request_bytes -= entry.bytes;
-            entry
-        }))
+        Ok(evictions
+            .into_iter()
+            .rev()
+            .map(|index| {
+                let entry = self
+                    .buffered
+                    .remove(index)
+                    .expect("buffered eviction index");
+                self.request_bytes -= entry.bytes;
+                entry
+            })
+            .collect())
     }
 
     fn is_empty_and_retired(&self) -> bool {
@@ -570,8 +667,9 @@ impl Inbox {
 
 impl Drop for Waiting {
     fn drop(&mut self) {
+        let mut state = self.bridge.state();
         self.receiver.close();
-        self.bridge.remove(&self.session);
+        state.finish(&self.session, true);
     }
 }
 

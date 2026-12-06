@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 
 use axum::Router;
 use rmcp::{
@@ -49,6 +49,8 @@ struct RequestArgs {
     include_tools: Option<bool>,
     /// Previous receive cursor, only while its full context is retained. Omit to recover a full view.
     cursor: Option<String>,
+    /// Wait up to 20000 ms for the next active request, when selecting by conversation_id only.
+    wait_ms: Option<u64>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -146,11 +148,23 @@ impl Mcp {
     }
 
     #[tool(
-        description = "Read a request by request_id/session_hash, or select the unique active request by conversation_id. Reuse cursor to omit unchanged context; omit cursor for the full request."
+        description = "Read a request by request_id/session_hash, or select the unique active request by conversation_id. Use wait_ms with a conversation to wait briefly for a retry or next turn. Reuse cursor to omit unchanged context; omit cursor for the full request."
     )]
-    fn receive(&self, Parameters(args): Parameters<RequestArgs>) -> CallToolResult {
-        tool_result((|| {
-            let request = if let Some(conversation_id) = args.conversation_id.as_deref() {
+    async fn receive(&self, Parameters(args): Parameters<RequestArgs>) -> CallToolResult {
+        tool_result(async {
+            let request = if let Some(wait_ms) = args.wait_ms {
+                let Some(conversation_id) = args.conversation_id.as_deref() else {
+                    bail!("wait_ms requires conversation_id");
+                };
+                ensure!(
+                    args.request_id.is_none() && args.session_id.is_none() && args.session_hash.is_none(),
+                    "wait_ms matches future requests and cannot be combined with a request ID or hash"
+                );
+                ensure!(wait_ms <= 20_000, "wait_ms must be between 0 and 20000");
+                self.bridge
+                    .wait_for_conversation(args.model_id.as_deref(), conversation_id, Duration::from_millis(wait_ms))
+                    .await?
+            } else if let Some(conversation_id) = args.conversation_id.as_deref() {
                 if args.session_hash.is_some() {
                     bail!("use session_hash by itself; do not combine it with conversation_id");
                 }
@@ -177,7 +191,7 @@ impl Mcp {
             let mut result = view::receive(&request, args.cursor.as_deref(), args.include_tools)?;
             result["session_hash"] = json!(session_hash);
             Ok(result)
-        })())
+        }.await)
     }
 
     #[tool(

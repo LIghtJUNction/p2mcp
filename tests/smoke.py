@@ -66,6 +66,7 @@ def start_mcp(send):
     }
     schemas = {tool["name"]: tool["inputSchema"] for tool in tools}
     assert "conversation_id" in schemas["receive"]["properties"]
+    assert "wait_ms" in schemas["receive"]["properties"]
     assert "conversation_id" not in schemas["respond"]["properties"]
     assert "conversation_id" not in schemas["inspect_request"]["properties"]
     assert {"path", "offset", "limit"} <= schemas["inspect_request"]["properties"].keys()
@@ -295,6 +296,7 @@ protocol = "openai_chat"
                 tool("respond", {**target, "text": "late"}, error="no active or buffered harness request")
 
                 if not real_harnesses:
+                    verify_reconnect(codex_port, codex_auth, tool, sessions)
                     status, body = request(codex_port, "/codex/v1/responses", {
                         "model": "GPT-6.2-Astra-Pro", "input": "timeout", "stream": True,
                     }, codex_auth)
@@ -316,6 +318,48 @@ protocol = "openai_chat"
                     bridge.wait(timeout=5)
                     raise
             assert bridge.returncode == 0, bridge.returncode
+
+
+def verify_reconnect(port, auth, tool, sessions):
+    model = "GPT-6.2-Astra-Pro"
+    path = "/codex/v1/responses"
+    headers = {**auth, "Content-Type": "application/json", "thread-id": "retry-thread"}
+    body = {"model": model, "input": "retry me", "stream": True}
+    selector = {"conversation_id": "retry-thread"}
+    tool("receive", {"wait_ms": 1}, error="requires conversation_id")
+    tool("receive", {**selector, "wait_ms": 1}, error="no active harness request")
+
+    for disconnect in (True, False):
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
+            if disconnect:
+                connection = HTTPConnection("127.0.0.1", port, timeout=5)
+                connection.request("POST", path, json.dumps(body), headers)
+                response = connection.getresponse()
+                assert response.readline() == b": p2mcp waiting\n"
+            else:
+                expired = workers.submit(request, port, path, body, headers)
+            original = tool("receive", {**selector, "wait_ms": 1500})
+            request_id = original["requests"][0]["request_id"]
+            session_hash = original["session_hash"]
+            if disconnect:
+                response.close()
+                connection.close()
+            else:
+                assert "event: response.failed" in expired.result()[1]
+            wait_for(lambda: not sessions(model), timeout=2)
+            tool("respond", {"session_hash": session_hash, "text": "late"},
+                 error="no active harness request")
+
+            waiting = workers.submit(tool, "receive", {**selector, "wait_ms": 2000})
+            retry = workers.submit(request, port, path, body, headers)
+            recovered = waiting.result()
+            assert recovered["requests"][0]["request_id"] == request_id, recovered
+            assert recovered["session_hash"] == session_hash, recovered
+            assert len(sessions(model)) == 1
+            tool("respond", {"session_hash": session_hash, "text": "recovered"})
+            status, reply = retry.result()
+            assert status == 200 and "event: response.completed" in reply and "recovered" in reply
+            assert not tool("list_sessions", selector)["sessions"]
 
 
 def sse(event, data):

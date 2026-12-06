@@ -263,6 +263,7 @@ HTTP 和 stdio 提供同样的五个工具。MCP 的 `tools/list` 返回每个�
 | `inspect_request` | `limit` | 整数 | 每页文本字节上限，默认 `16384`，范围为 `1` 至 `65536` |
 | `receive` | `conversation_id` | 字符串 | 精确选择该会话唯一的活跃请求；可与 `model_id` 筛选或请求 UUID 断言组合，不与 `session_hash` 混用 |
 | `receive` | `cursor` | 字符串 | 可选，沿用前一次响应返回的 cursor 请求增量 |
+| `receive` | `wait_ms` | 整数 | 等待指定会话出现活跃请求，最多 20,000 毫秒 |
 | `receive` | `include_tools` | 布尔值 | 可选，`true` 强制返回工具定义，`false` 省略，缺省跟随 cursor 去重 |
 | `respond` | `text` | 字符串 | 助手文本，由服务按请求的协议和流式模式编码 |
 | `respond` | `tool_calls` | 对象数组 | 工具调用，包含非空 `id`、`name`；默认函数调用传对象 `arguments`。OpenAI Responses 还支持 `namespace`，以及 `type: "custom"` 配合原始字符串 `input`。调用 ID 必须唯一 |
@@ -421,6 +422,8 @@ Anthropic 历史指纹只忽略 `messages[].content[]` 内容块自身的 `cache
 `conversation_id` 用来关联同一会话的多次请求。p2mcp 优先读取 `X-P2MCP-Conversation-Id`，然后读取 Codex 的 `thread-id`、`session-id`，并兼容旧的 `session_id` 和 Claude Code 会话头。缺少有效请求头时，再读取 `client_metadata` 中的 `thread_id`、`session_id` 或字符串化的 `x-codex-turn-metadata`。无效或超过 256 字节的标识会被跳过。同一会话的不同模型请求仍有独立的 `request_id`。
 
 原生 Responses SSE 的完成事件需要包含字符串 `response.id`。格式错误的回复会返回 MCP 错误并保留活跃请求，调用方可修正后再次回复。等待超时会向 Codex 返回包含具体原因的 `response.failed` 事件。
+
+流式 Responses 在断线或超时后 60 秒内收到完全相同的重试时，会用原请求 ID 和短哈希重新接续。接手方可用 `receive` 的 `conversation_id` 和 `wait_ms` 等待重试或下一轮。经 SSMCP 接入时使用设备路径 `/_hosts/DEVICE/p2mcp`，让重连回到同一个队列。活跃请求仍需要接手方回复。
 
 缓冲区在进程内维护。harness 断开或超时后，未取走的请求仍可由 `receive` 读到，并标记 `active: false`。超时由 `response_timeout_secs` 控制，默认 300 秒。每个模型最多积压 64 条请求，未完成请求与未读缓冲共享 16 MiB 原始正文预算，最多 32 个请求同时等待。单个请求体上限为 4 MiB。新请求需要空间时，按入队顺序移除最早的已结束缓冲，直到有足够空间。活跃请求触及限制而无法腾出足够空间时，新请求收到 HTTP 429。读取活跃请求后仍保留其正文，方便重读，因此单纯读取不会提前释放这部分预算。
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.16
+
+- Reattach identical streaming Responses retries to the same request ID and session hash after a disconnect or timeout.
+- Let MCP controllers wait for an active request in a known conversation with `receive.wait_ms`.
+
 ## 0.1.15
 
 - Add the Magpie plugin to import local p2mcp virtual models and open their TOML configuration.
