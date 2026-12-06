@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.10
+
+- Register the p2mcp model provider in Codex before launching a wrapped session so Codex can resume it later. Keep existing user settings and skip writes when the provider is already up to date.
+- Use `CODEX_HOME` when set and persist only the token environment variable name for authenticated endpoints.
+
 ## 0.1.9
 
 - Add Continue CLI to the configurable `p2mcp wrap` launchers. Its cached provider template reads the model, API URL and token from process-local environment variables.
