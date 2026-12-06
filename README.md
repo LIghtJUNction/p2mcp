@@ -57,9 +57,9 @@ p2mcp --config "${XDG_CONFIG_HOME:-$HOME/.config}/p2mcp/p2mcp.toml"
 | 端口 | 用途 | URL |
 | --- | --- | --- |
 | 7330 | MCP Streamable HTTP | `http://127.0.0.1:7330/mcp` |
-| 7330 | Codex 模型 `GPT-6.2-Astra-Pro` | `http://127.0.0.1:7330/v1` |
-| 7330 | Claude Code 模型 `p2mcp-cc` | `http://127.0.0.1:7330` |
-| 7330 | Gemini CLI 模型 `p2mcp-gemini` | `http://127.0.0.1:7330/v1beta` |
+| 7330 | Codex | `http://127.0.0.1:7330/v1` |
+| 7330 | Claude Code | `http://127.0.0.1:7330` |
+| 7330 | Gemini CLI | `http://127.0.0.1:7330/v1beta` |
 
 顶层 `models` 登记唯一的模型 ID。`[apis.NAME]` 选择协议、默认模型和可选的模型列表。同一个模型 ID 可以在不同协议上使用。默认使用协议原生路径 `/v1/responses`、`/v1/chat/completions`、`/v1/messages`。旧版 `[[models]]` 配置及其自定义前缀仍可读取。迁移时可在 API 上加 `compatibility_prefixes` 让旧地址继续接受请求，包装命令会使用原生路径。
 
@@ -76,19 +76,22 @@ p2mcp --config "${XDG_CONFIG_HOME:-$HOME/.config}/p2mcp/p2mcp.toml"
 
 ```toml
 response_timeout_secs = 300
-model_id = "GPT-6-Astra-Pro"
+model_id = "p2mcp-codex"
 host = "127.0.0.1"
 port = 7330
 
 [mcp]
 
-[[models]]
+[apis.responses]
 protocol = "openai_responses"
 
-[[models]]
-id = "GPT-6-Astra-Pro-cc"
+[apis.messages]
 protocol = "anthropic_messages"
 ```
+
+示例里的 `p2mcp-codex` 是各协议共用的虚拟模型 ID，可以按需修改顶层 `model_id`。
+
+运行 `p2mcp config reset` 会用当前二进制内置的完整示例覆盖 `$XDG_CONFIG_HOME/p2mcp/p2mcp.toml`（默认 `~/.config/p2mcp/p2mcp.toml`），也可以用 `p2mcp -c /path/to/p2mcp.toml config reset` 指定文件。目标不存在时会创建，内容相同时跳过写入。运行中的服务会按配置热重载机制应用新配置。
 
 两类客户端共用 `/v1/models` 时，Anthropic 请求通过 `anthropic-version` 选择 Anthropic 目录，其他请求使用 `catalog_api` 或 `default_api` 的目录协议。Responses API 可以用 `catalog_path` 配置额外的 Codex 目录。目录的编码助手指令及许可证见 [contrib/codex](contrib/codex/README.md)。
 
@@ -139,7 +142,7 @@ Gemini 的 SSE 保活使用空 `candidates` 数据帧，兼容 Gemini CLI 0.71.1
 
 ```bash
 p2mcp wrap codex
-p2mcp wrap codex --api responses --model-id GPT-6.2-Astra-Pro exec "检查当前目录"
+p2mcp wrap codex --api responses exec "检查当前目录"
 p2mcp wrap claude
 p2mcp wrap codex import <旧会话-ID>
 ```

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.12
+
+- Use the shared virtual model `p2mcp-codex` across the bundled configuration without per-API model lists or defaults.
+- Add `p2mcp config reset` to replace a configuration file with the example embedded in the installed binary.
+
 ## 0.1.11
 
 - Add global `model_id`, `host`, and `port` defaults with field-by-field listener and model overrides.

@@ -31,6 +31,11 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Manage the p2mcp configuration file.
+    Config {
+        #[command(subcommand)]
+        action: ConfigAction,
+    },
     /// Add p2mcp to another application's configuration.
     Install {
         #[command(subcommand)]
@@ -56,6 +61,12 @@ enum Command {
 }
 
 #[derive(Subcommand)]
+enum ConfigAction {
+    /// Replace the config with this version's bundled example.
+    Reset,
+}
+
+#[derive(Subcommand)]
 enum InstallTarget {
     /// Register the local MCP URL and /p2mcp mount in SSMCP; repeat safely.
     Ssmcp {
@@ -71,6 +82,20 @@ enum InstallTarget {
 fn main() -> Result<()> {
     let args = Args::parse();
     match args.command {
+        Some(Command::Config {
+            action: ConfigAction::Reset,
+        }) => {
+            ensure!(!args.stdio, "--stdio applies to the p2mcp server");
+            let path = args.config.map_or_else(Config::user_path, Ok)?;
+            let changed = install::reset_config(&path)?;
+            let status = if changed {
+                "reset"
+            } else {
+                "already up to date"
+            };
+            println!("p2mcp: configuration {status} at {}", path.display());
+            Ok(())
+        }
         Some(Command::Install {
             target: InstallTarget::Ssmcp { host, ssmcp_config },
         }) => {

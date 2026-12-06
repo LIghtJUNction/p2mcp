@@ -69,6 +69,19 @@ def verify(binary, example):
 
     with tempfile.TemporaryDirectory(prefix="p2mcp-install-cli-") as directory:
         root = Path(directory)
+        reset_env = {**env, "XDG_CONFIG_HOME": str(root / "reset-config")}
+        default_path = root / "reset-config/p2mcp/p2mcp.toml"
+        run([binary, "config", "reset"], reset_env)
+        assert default_path.read_text(encoding="utf-8") == source
+        before = snapshot(default_path)
+        run([binary, "config", "reset"], reset_env)
+        assert snapshot(default_path) == before
+        custom_path = root / "damaged.toml"
+        custom_path.write_bytes(b"broken = [\xff")
+        run([binary, "-c", str(custom_path), "config", "reset"], reset_env)
+        assert custom_path.read_text(encoding="utf-8") == source
+        assert snapshot(default_path) == before
+
         p2mcp_config = root / "p2mcp.toml"
         p2mcp_config.write_text(source.replace("127.0.0.1", "0.0.0.0"), encoding="utf-8")
         settings = tomllib.loads(p2mcp_config.read_text(encoding="utf-8"))
@@ -161,7 +174,7 @@ def verify(binary, example):
         assert "--host" in result.stderr
         assert not missing_host.exists()
 
-    print("SSMCP install CLI: help, creation, byte/mtime idempotency, preservation, "
+    print("Config reset and SSMCP install CLI: help, creation, byte/mtime idempotency, preservation, "
           "token reference, IPv4/IPv6 wildcard URLs, and conflict rejection passed")
 
 

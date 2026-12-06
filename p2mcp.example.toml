@@ -1,7 +1,6 @@
 response_timeout_secs = 300
 default_api = "responses"
-model_id = "GPT-6.2-Astra-Pro"
-models = ["GPT-6.2-Astra-Pro", "p2mcp-cc", "p2mcp-gemini"]
+model_id = "p2mcp-codex"
 host = "127.0.0.1"
 port = 7330
 
@@ -10,13 +9,10 @@ port = 7330
 
 [apis.responses]
 protocol = "openai_responses"
-models = ["GPT-6.2-Astra-Pro"]
 catalog_path = "/v1/codex/models"
 
 [apis.messages]
 protocol = "anthropic_messages"
-models = ["p2mcp-cc"]
-default_model = "p2mcp-cc"
 
 [harnesses.codex]
 program = "codex"
@@ -69,12 +65,9 @@ CLAUDE_CODE_SUBAGENT_MODEL = "{model_id}"
 # Chat-compatible harnesses share the existing virtual model.
 [apis.chat]
 protocol = "openai_chat"
-models = ["GPT-6.2-Astra-Pro"]
 
 [apis.gemini]
 protocol = "gemini_generate_content"
-models = ["p2mcp-gemini"]
-default_model = "p2mcp-gemini"
 
 # OpenCode 2.x; configuration applies only to the launched process.
 [harnesses.opencode]

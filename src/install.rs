@@ -25,9 +25,19 @@ pub(crate) fn user_path() -> Result<PathBuf> {
     Ok(base.join("ssmcp/config.toml"))
 }
 
+pub(crate) fn reset_config(path: &Path) -> Result<bool> {
+    let example = include_str!("../p2mcp.example.toml");
+    crate::config::Config::parse(example, path)?.validate(false)?;
+    edit(path, |source| {
+        Ok((source != example.as_bytes()).then(|| example.to_owned()))
+    })
+}
+
 /// Add a local HTTP resource and a host mount without starting either service.
 pub(crate) fn ssmcp(path: &Path, host: &str, url: &str, token_env: Option<&str>) -> Result<bool> {
-    edit(path, |source| updated(source, host, url, token_env))
+    edit(path, |source| {
+        updated(std::str::from_utf8(source)?, host, url, token_env)
+    })
 }
 
 /// Register the wrapped Codex provider for later session resumes.
@@ -38,7 +48,7 @@ pub(crate) fn codex(
     token_env: Option<&str>,
 ) -> Result<bool> {
     edit(path, |source| {
-        let mut document = source
+        let mut document = std::str::from_utf8(source)?
             .parse::<DocumentMut>()
             .context("parsing Codex configuration")?;
         let providers = table(document.as_table_mut(), "model_providers")?;
@@ -77,7 +87,7 @@ pub(crate) fn codex(
     .with_context(|| format!("registering Codex provider in {}", path.display()))
 }
 
-fn edit(path: &Path, update: impl FnOnce(&str) -> Result<Option<String>>) -> Result<bool> {
+fn edit(path: &Path, update: impl FnOnce(&[u8]) -> Result<Option<String>>) -> Result<bool> {
     let resolved;
     let path = if path.is_symlink() {
         resolved = path
@@ -91,7 +101,7 @@ fn edit(path: &Path, update: impl FnOnce(&str) -> Result<Option<String>>) -> Res
     let Some(contents) = update(original.as_deref().unwrap_or_default())? else {
         return Ok(false);
     };
-    save(path, original.as_deref(), &contents)
+    save(path, original.as_deref(), contents.as_bytes())
 }
 
 fn updated(source: &str, host: &str, url: &str, token_env: Option<&str>) -> Result<Option<String>> {
@@ -343,7 +353,7 @@ fn validate_target(host: &str, url: &str, token_env: Option<&str>) -> Result<()>
     Ok(())
 }
 
-fn read(path: &Path) -> Result<Option<String>> {
+fn read(path: &Path) -> Result<Option<Vec<u8>>> {
     let file = match File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound && !path.is_symlink() => {
@@ -351,9 +361,9 @@ fn read(path: &Path) -> Result<Option<String>> {
         }
         Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
     };
-    let mut source = String::new();
+    let mut source = Vec::new();
     file.take(MAX_CONFIG_BYTES + 1)
-        .read_to_string(&mut source)
+        .read_to_end(&mut source)
         .with_context(|| format!("reading {}", path.display()))?;
     ensure!(
         source.len() as u64 <= MAX_CONFIG_BYTES,
@@ -363,7 +373,7 @@ fn read(path: &Path) -> Result<Option<String>> {
     Ok(Some(source))
 }
 
-fn save(path: &Path, original: Option<&str>, contents: &str) -> Result<bool> {
+fn save(path: &Path, original: Option<&[u8]>, contents: &[u8]) -> Result<bool> {
     ensure!(
         contents.len() as u64 <= MAX_CONFIG_BYTES,
         "{} exceeds 1 MiB",
@@ -411,7 +421,7 @@ fn save(path: &Path, original: Option<&str>, contents: &str) -> Result<bool> {
         if let Some(permissions) = permissions {
             file.set_permissions(permissions)?;
         }
-        file.write_all(contents.as_bytes())?;
+        file.write_all(contents)?;
         file.sync_all()?;
         drop(file);
         fs::rename(&temporary, path)?;
@@ -633,7 +643,7 @@ mod tests {
         fs::write(&path, source).unwrap();
         assert!(ssmcp(&path, HOST, URL, None).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), source);
-        assert!(save(&path, Some("# stale configuration"), "# replacement").is_err());
+        assert!(save(&path, Some(b"# stale configuration"), b"# replacement").is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), source);
     }
 
