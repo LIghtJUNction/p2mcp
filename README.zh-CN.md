@@ -61,8 +61,12 @@ p2mcp
 从 GitHub 安装 [p2mcp 插件](contrib/magpie)：
 
 ```bash
-magpie plugin add github:LIghtJUNction/p2mcp#v0.1.15
+magpie plugin add github:LIghtJUNction/p2mcp#main
 ```
+
+此命令跟随 `main` 上的当前插件。需要固定版本时，将 `main` 换成完整提交 SHA。更新这个插件时，重新运行带目标引用的 `magpie plugin add`；部分 Magpie 版本的 `plugin update` 即使带包名，也会更新所有插件。
+
+使用 Git 附注标签时，Bun 可能记录标签对象的 SHA，而 Magpie 比较的是它指向的提交。如果成功更新后仍提示两个哈希不同，直接安装目标提交 SHA 或 `#main` 即可。例如，`v0.1.15` 的标签对象 `5160e80` 指向提交 `0df59c4`，两者对应同一个发布，无需清理包缓存。
 
 1. 在 Magpie 的 **Providers → p2mcp** 选择「导入本机虚拟模型」。模型会出现在 Magpie 的模型选择器里。修改模型配置后，在提供商页面点击「获取模型」即可重新读取。
 2. 在 **Usage → p2mcp** 卡片点击「打开配置文件」，用系统默认应用打开 TOML。此按钮需要支持插件卡片操作的 Magpie（如 v0.1.5840）。Linux 需要 `xdg-open`，macOS 使用 `open`。
