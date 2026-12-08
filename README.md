@@ -4,9 +4,11 @@ English · [简体中文](README.zh-CN.md)
 
 p2mcp connects an external AI to coding harnesses such as Codex and Claude Code. The harness sends requests to p2mcp as a model API. The external AI receives those requests and supplies model responses over MCP.
 
-```text
-External AI  ↔  MCP  ↔  p2mcp  ↔  AI API  ↔  Harness
-```
+<!-- p2mcp-explainer:start -->
+<a href="https://github.com/LIghtJUNction/p2mcp/releases/download/media-explainer-v1.0.0/p2mcp-explained-zh-CN-1080p.mp4"><img src="https://github.com/LIghtJUNction/p2mcp/releases/download/media-explainer-v1.0.0/p2mcp-roundtrip-preview.gif" alt="p2mcp connects a coding harness to an external AI: blue requests pass through receive, orange replies return through respond, and the harness executes tools. Watch the 1 minute 53 second explanation." width="100%" /></a>
+
+[Watch the 1:53 explainer](https://github.com/LIghtJUNction/p2mcp/releases/download/media-explainer-v1.0.0/p2mcp-explained-zh-CN-1080p.mp4) · Chinese narration and captions · [Production source](docs/media/p2mcp-explained/)
+<!-- p2mcp-explainer:end -->
 
 ## Installation
 

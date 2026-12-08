@@ -4,9 +4,11 @@
 
 p2mcp 把外部 AI 和 Codex、Claude Code 等 harness 连起来。harness 将它视为模型 API，外部 AI 则通过 MCP 接收请求并返回模型响应。
 
-```text
-外部 AI  ↔  MCP  ↔  p2mcp  ↔  AI API  ↔  harness
-```
+<!-- p2mcp-explainer:start -->
+<a href="https://github.com/LIghtJUNction/p2mcp/releases/download/media-explainer-v1.0.0/p2mcp-explained-zh-CN-1080p.mp4"><img src="https://github.com/LIghtJUNction/p2mcp/releases/download/media-explainer-v1.0.0/p2mcp-roundtrip-preview.gif" alt="p2mcp 原理解析：蓝色请求经过 receive，橙色回答经 respond 返回，Codex 执行工具并继续下一轮。点击观看 1 分 53 秒完整视频。" width="100%" /></a>
+
+[观看完整原理解析 · 1 分 53 秒](https://github.com/LIghtJUNction/p2mcp/releases/download/media-explainer-v1.0.0/p2mcp-explained-zh-CN-1080p.mp4) · 中文解说与字幕 · [制作源码](docs/media/p2mcp-explained/)
+<!-- p2mcp-explainer:end -->
 
 ## 安装
 

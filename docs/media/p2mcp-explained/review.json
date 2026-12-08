@@ -41,7 +41,9 @@
     "independent_review": "No remaining issue was identified in the inspected frames and local temporal samples."
   },
   "playback": {
-    "status": "pending_browser_check"
+    "status": "not_reviewed_full_playback",
+    "public_asset_page": "Verified in the cloud browser: all five media assets and their sizes are present.",
+    "limitation": "The browser blocked the local inline review page URL scheme; complete normal-speed playback and audio perception were not claimed. Encoded-file decoding and local temporal frame review completed."
   },
   "audio_listening": {
     "status": "not_reviewed",
