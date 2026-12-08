@@ -38,7 +38,8 @@
         70.8
       ]
     ],
-    "independent_review": "No remaining issue was identified in the inspected frames and local temporal samples."
+    "independent_review": "No remaining issue was identified in the inspected frames and local temporal samples.",
+    "owner_decision": "rejected: presentation-like composition and insufficient expressive tension"
   },
   "playback": {
     "status": "not_reviewed_full_playback",
@@ -47,7 +48,8 @@
   },
   "audio_listening": {
     "status": "not_reviewed",
-    "reason": "The available review runtime cannot perceive audio input. Decode, loudness and synthesis word-boundary alignment were measured; no claim of listened pronunciation or mix approval is made."
+    "reason": "The available review runtime cannot perceive audio input. Decode, loudness and synthesis word-boundary alignment were measured; no claim of listened pronunciation or mix approval is made.",
+    "owner_decision": "rejected by owner; no assistant listening approval"
   },
   "originality": {
     "subject": "One model request and response loop",
@@ -59,5 +61,15 @@
       "github-video-embed"
     ],
     "scope": "Product-specific scene code; no earlier film storyboard or artwork reused."
-  }
+  },
+  "decision": "rejected",
+  "classification": "negative-example",
+  "recommendation_eligible": false,
+  "owner_feedback": {
+    "date": "2026-12-09",
+    "quote": "配音垃圾，效果一般，比PPT稍微好点缺少表达张力，记录到反向例子去，这个不发布了。",
+    "scope": "Complete 113-second film; withdraw its derived preview and public placement.",
+    "numeric_rating": null
+  },
+  "publication_status": "withdrawn"
 }

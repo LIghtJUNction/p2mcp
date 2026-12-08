@@ -1,39 +1,36 @@
 {
-  "release": "https://github.com/LIghtJUNction/p2mcp/releases/tag/media-explainer-v1.0.0",
-  "tag": "media-explainer-v1.0.0",
+  "status": "withdrawn",
+  "classification": "negative-example",
+  "recommendation_eligible": false,
+  "former_media_tag": "media-explainer-v1.0.0",
   "source_commit": "56c8abfc7d51e6495c465db8a93485b70de3ee35",
-  "video": "https://github.com/LIghtJUNction/p2mcp/releases/download/media-explainer-v1.0.0/p2mcp-explained-zh-CN-1080p.mp4",
-  "preview": "https://github.com/LIghtJUNction/p2mcp/releases/download/media-explainer-v1.0.0/p2mcp-roundtrip-preview.gif",
+  "owner_feedback": "配音垃圾，效果一般，比PPT稍微好点缺少表达张力，记录到反向例子去，这个不发布了。",
   "assets": [
     {
       "name": "p2mcp-explained-poster.png",
-      "url": "https://github.com/LIghtJUNction/p2mcp/releases/download/media-explainer-v1.0.0/p2mcp-explained-poster.png",
       "bytes": 110851,
       "sha256": "131fc17e4ec7a7502c1ff0bff509764c66f41496c0357fd40a5d5c379fc1ee32"
     },
     {
       "name": "p2mcp-explained-zh-CN-1080p.mp4",
-      "url": "https://github.com/LIghtJUNction/p2mcp/releases/download/media-explainer-v1.0.0/p2mcp-explained-zh-CN-1080p.mp4",
       "bytes": 5467841,
       "sha256": "d735b9b017af435418c1b2774bb599209b87849bde55fce05ca22412c1c51e16"
     },
     {
       "name": "p2mcp-explained.zh-CN.srt",
-      "url": "https://github.com/LIghtJUNction/p2mcp/releases/download/media-explainer-v1.0.0/p2mcp-explained.zh-CN.srt",
       "bytes": 2316,
       "sha256": "0179360fb089bd268c63639b94b831b99ab980dfc6b7fc63825f579c7ebd3aac"
     },
     {
       "name": "p2mcp-explained.zh-CN.vtt",
-      "url": "https://github.com/LIghtJUNction/p2mcp/releases/download/media-explainer-v1.0.0/p2mcp-explained.zh-CN.vtt",
       "bytes": 2240,
       "sha256": "3dd95635e45d62fdf22de5371413b5a90d8fecb9f605f92d6dc4a936e514d5c1"
     },
     {
       "name": "p2mcp-roundtrip-preview.gif",
-      "url": "https://github.com/LIghtJUNction/p2mcp/releases/download/media-explainer-v1.0.0/p2mcp-roundtrip-preview.gif",
       "bytes": 403047,
       "sha256": "4ff5a7560d7634820cbfd6261a7d28b4cb2934937f40876e816a92b687032b77"
     }
-  ]
+  ],
+  "local_reference": "Existing ignored out/ directory; do not republish these exact artifacts."
 }

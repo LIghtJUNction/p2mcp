@@ -1,5 +1,11 @@
 # p2mcp：一次请求，完整往返
 
+> **反面教材（已撤回，禁止作为宣传或正向参考发布）**
+>
+> 用户评价（2026-12-09）：配音垃圾，效果一般，比PPT稍微好点缺少表达张力，记录到反向例子去，这个不发布了。
+>
+> 现有成片、预览及制作源码仅供复盘；完整播放与听审未完成，技术校验通过不等于艺术质量合格。
+
 113 秒中文原理解析，1920 × 1080，30 fps。视频沿一条模型请求的往返，解释 Codex、p2mcp 和外部 AI 的分工。
 
 蓝色表示请求和工具结果，橙色表示回答及工具调用。`R1`、`R2`、`R3` 与 `/work/project` 都是示意值。画面为依据实现绘制的机制图；命令示例采用 `exec_command` 和 `pwd`。
@@ -44,4 +50,4 @@ npm run teaser
 ffmpeg -y -i out/teaser.mp4 -filter_complex 'fps=20,scale=1000:-1:flags=lanczos,split[v][p];[p]palettegen=max_colors=160:stats_mode=diff[pal];[v][pal]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle' -loop 0 out/p2mcp-roundtrip-preview.gif
 ```
 
-`out/` 内的完整视频、字幕和预览发布到固定版本的 GitHub Release。README 通过全宽 GIF 链接到 MP4。媒体发行不改变软件的 latest Release。
+`out/` 中已有的原始成片、预览与字幕仅在开发机本地保留为反面教材，不进入 Git，不再对外发布。原媒体 Release 已撤下；任何替代作品必须重新创作并完成完整播放与听审。软件发行不受影响。
