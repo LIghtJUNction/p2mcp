@@ -1,0 +1,27 @@
+[
+  {
+    "name": "p2mcp-explained-zh-CN-1080p.mp4",
+    "bytes": 5467841,
+    "sha256": "d735b9b017af435418c1b2774bb599209b87849bde55fce05ca22412c1c51e16"
+  },
+  {
+    "name": "p2mcp-roundtrip-preview.gif",
+    "bytes": 403047,
+    "sha256": "4ff5a7560d7634820cbfd6261a7d28b4cb2934937f40876e816a92b687032b77"
+  },
+  {
+    "name": "p2mcp-explained-poster.png",
+    "bytes": 110851,
+    "sha256": "131fc17e4ec7a7502c1ff0bff509764c66f41496c0357fd40a5d5c379fc1ee32"
+  },
+  {
+    "name": "p2mcp-explained.zh-CN.srt",
+    "bytes": 2316,
+    "sha256": "0179360fb089bd268c63639b94b831b99ab980dfc6b7fc63825f579c7ebd3aac"
+  },
+  {
+    "name": "p2mcp-explained.zh-CN.vtt",
+    "bytes": 2240,
+    "sha256": "3dd95635e45d62fdf22de5371413b5a90d8fecb9f605f92d6dc4a936e514d5c1"
+  }
+]

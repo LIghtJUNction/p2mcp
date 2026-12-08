@@ -1,0 +1,309 @@
+{
+  "duration": 113.0,
+  "fps": 30,
+  "shots": [
+    {
+      "id": "intro",
+      "start": 0.0,
+      "end": 10.933333,
+      "voice_start": 0.35,
+      "voice_file": "audio/01-opening.wav",
+      "purpose": "Introduce a request and answer that complete a round trip through p2mcp."
+    },
+    {
+      "id": "roles",
+      "start": 10.933333,
+      "end": 22.566667,
+      "voice_start": 11.283333,
+      "voice_file": "audio/02-roles.wav",
+      "purpose": "Separate the harness execution/context role from the external AI decision role."
+    },
+    {
+      "id": "launch",
+      "start": 22.566667,
+      "end": 35.033333,
+      "voice_start": 22.916667,
+      "voice_file": "audio/03-wrap.wav",
+      "purpose": "Show wrap selecting the adapter and routing Codex to the local Responses endpoint."
+    },
+    {
+      "id": "request",
+      "start": 35.033333,
+      "end": 48.1,
+      "voice_start": 35.383333,
+      "voice_file": "audio/04-receive.wav",
+      "purpose": "Expand one request into instructions, history and tool definitions, then read it with receive."
+    },
+    {
+      "id": "respond",
+      "start": 48.1,
+      "end": 60.866667,
+      "voice_start": 48.45,
+      "voice_file": "audio/05-respond.wav",
+      "purpose": "Construct a tool call with respond and return it as the native model response."
+    },
+    {
+      "id": "execute",
+      "start": 60.866667,
+      "end": 73.666667,
+      "voice_start": 61.216667,
+      "voice_file": "audio/06-execution.wav",
+      "purpose": "Execute the illustrative command in Codex, then send its actual-shaped output in a new request."
+    },
+    {
+      "id": "continuity",
+      "start": 73.666667,
+      "end": 89.233333,
+      "voice_start": 74.016667,
+      "voice_file": "audio/07-conversation.wav",
+      "purpose": "Preserve one conversation while request IDs change; explain cursor history retention."
+    },
+    {
+      "id": "remote",
+      "start": 89.233333,
+      "end": 102.466667,
+      "voice_start": 89.583333,
+      "voice_file": "audio/08-remote.wav",
+      "purpose": "Extend only the MCP side through optional SSMCP and locate execution permissions at the harness."
+    },
+    {
+      "id": "close",
+      "start": 102.466667,
+      "end": 113.0,
+      "voice_start": 102.816667,
+      "voice_file": "audio/09-closing.wav",
+      "purpose": "Resolve the full request/response cycle and give the project destination."
+    }
+  ],
+  "captions": [
+    {
+      "id": "intro-1",
+      "start": 0.44808,
+      "end": 2.23067,
+      "text": "你在 Codex 里输入任务。"
+    },
+    {
+      "id": "intro-2",
+      "start": 2.62162,
+      "end": 6.29125,
+      "text": "模型的回答，能交给另一个 AI 来完成吗？"
+    },
+    {
+      "id": "intro-3",
+      "start": 6.67212,
+      "end": 9.5845,
+      "text": "p2mcp，把这条连接接通了。"
+    },
+    {
+      "id": "roles-1",
+      "start": 11.381413,
+      "end": 12.454873,
+      "text": "先看分工。"
+    },
+    {
+      "id": "roles-2",
+      "start": 12.845833,
+      "end": 16.912083,
+      "text": "Codex 整理上下文、提供工具，并执行操作。"
+    },
+    {
+      "id": "roles-3",
+      "start": 17.304963,
+      "end": 19.772663,
+      "text": "外部 AI 负责读取请求，"
+    },
+    {
+      "id": "roles-4",
+      "start": 19.853043,
+      "end": 21.215003,
+      "text": "决定接下来做什么。"
+    },
+    {
+      "id": "launch-1",
+      "start": 23.014747,
+      "end": 26.287707,
+      "text": "运行 p2mcp wrap codex。"
+    },
+    {
+      "id": "launch-2",
+      "start": 26.678667,
+      "end": 29.879547,
+      "text": "启动适配器把模型请求接到本地接口。"
+    },
+    {
+      "id": "launch-3",
+      "start": 30.272417,
+      "end": 33.665627,
+      "text": "Codex 发出的，仍然是它熟悉的模型协议。"
+    },
+    {
+      "id": "request-1",
+      "start": 35.481413,
+      "end": 37.540453,
+      "text": "一条请求里，带着指令、"
+    },
+    {
+      "id": "request-2",
+      "start": 37.692963,
+      "end": 39.752003,
+      "text": "对话历史和工具定义。"
+    },
+    {
+      "id": "request-3",
+      "start": 40.142953,
+      "end": 42.899083,
+      "text": "p2mcp 把请求放进队列。"
+    },
+    {
+      "id": "request-4",
+      "start": 43.292003,
+      "end": 46.733213,
+      "text": "外部 AI 用 receive，读取这些内容。"
+    },
+    {
+      "id": "respond-1",
+      "start": 48.54808,
+      "end": 52.07346,
+      "text": "想执行操作，就用 respond 返回工具调用。"
+    },
+    {
+      "id": "respond-2",
+      "start": 52.46442,
+      "end": 55.94175,
+      "text": "比如，请 exec_command 执行 pwd。"
+    },
+    {
+      "id": "respond-3",
+      "start": 56.32258,
+      "end": 59.49942,
+      "text": "p2mcp 把它编码回原来的模型响应。"
+    },
+    {
+      "id": "execute-1",
+      "start": 61.314747,
+      "end": 63.770417,
+      "text": "真正运行命令的是 Codex。"
+    },
+    {
+      "id": "execute-2",
+      "start": 64.161377,
+      "end": 66.256457,
+      "text": "工具输出进入上下文，"
+    },
+    {
+      "id": "execute-3",
+      "start": 66.324837,
+      "end": 68.335797,
+      "text": "再组成下一条模型请求。"
+    },
+    {
+      "id": "execute-4",
+      "start": 68.728667,
+      "end": 72.314167,
+      "text": "外部 AI 读到真实结果，就能继续决策。"
+    },
+    {
+      "id": "continuity-1",
+      "start": 74.114747,
+      "end": 76.798747,
+      "text": "每次模型请求都有 request ID。"
+    },
+    {
+      "id": "continuity-2",
+      "start": 77.177707,
+      "end": 80.859337,
+      "text": "同一会话的多次请求，由 conversation ID 关联。"
+    },
+    {
+      "id": "continuity-3",
+      "start": 81.252247,
+      "end": 84.573297,
+      "text": "保留前文，再用 cursor 只读新增内容。"
+    },
+    {
+      "id": "continuity-4",
+      "start": 84.966167,
+      "end": 87.866547,
+      "text": "历史改写时，回退完整读取。"
+    },
+    {
+      "id": "remote-1",
+      "start": 89.681413,
+      "end": 94.492833,
+      "text": "需要远程连接时，可以用 SSMCP 发布 MCP 入口。"
+    },
+    {
+      "id": "remote-2",
+      "start": 94.883833,
+      "end": 98.240913,
+      "text": "执行权限取决于工具运行器的启动配置，"
+    },
+    {
+      "id": "remote-3",
+      "start": 98.381413,
+      "end": 101.113543,
+      "text": "发布入口与运行工具各司其职。"
+    },
+    {
+      "id": "close-1",
+      "start": 102.914747,
+      "end": 105.827167,
+      "text": "接入模型接口，交换请求与回答，"
+    },
+    {
+      "id": "close-2",
+      "start": 105.895497,
+      "end": 107.702167,
+      "text": "让现有工具继续工作。"
+    },
+    {
+      "id": "close-3",
+      "start": 108.093127,
+      "end": 110.452627,
+      "text": "这就是 p2mcp。"
+    }
+  ],
+  "evidence": "Illustrated mechanism based on p2mcp source 517fffc35ddb7fa96aa27d551f545288894433ef. R1/R2/R3 and /work/project are examples.",
+  "events": [
+    {
+      "id": "request_depart",
+      "at": 14.307,
+      "kind": "illustrated-mechanism"
+    },
+    {
+      "id": "wrap_route",
+      "at": 29.049333,
+      "kind": "illustrated-mechanism"
+    },
+    {
+      "id": "receive_ready",
+      "at": 43.526667,
+      "kind": "illustrated-mechanism"
+    },
+    {
+      "id": "respond_ready",
+      "at": 53.206667,
+      "kind": "illustrated-mechanism"
+    },
+    {
+      "id": "tool_output",
+      "at": 64.450667,
+      "kind": "illustrated-mechanism"
+    },
+    {
+      "id": "next_request",
+      "at": 68.546667,
+      "kind": "illustrated-mechanism"
+    },
+    {
+      "id": "request_r2",
+      "at": 78.181,
+      "kind": "illustrated-mechanism"
+    },
+    {
+      "id": "remote_publish",
+      "at": 92.674,
+      "kind": "illustrated-mechanism"
+    }
+  ]
+}

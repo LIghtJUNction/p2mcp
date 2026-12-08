@@ -1,0 +1,61 @@
+{
+  "film": "p2mcp-explained-zh-CN-1080p.mp4",
+  "sha256": "d735b9b017af435418c1b2774bb599209b87849bde55fce05ca22412c1c51e16",
+  "technical": {
+    "status": "passed",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "duration_seconds": 113,
+    "frames": 3390,
+    "video": "h264 yuv420p",
+    "audio": "aac 48000 Hz stereo",
+    "integrated_lufs": -18.0,
+    "true_peak_dbfs": -1.5,
+    "decoded_full_file": true,
+    "inspector_critical_frames": 138
+  },
+  "visual": {
+    "status": "reviewed_samples",
+    "observations": [
+      "Codex retains tool execution ownership in the encoded diagram.",
+      "Actual input field replaces the initial semantic history label.",
+      "Caption baseline preserves a bottom safe margin.",
+      "Respond output has a clear pale background and dark type.",
+      "Both directions visibly pass through p2mcp."
+    ],
+    "sampled_sequences_seconds": [
+      [
+        42.8,
+        45.8
+      ],
+      [
+        53,
+        58
+      ],
+      [
+        62.8,
+        70.8
+      ]
+    ],
+    "independent_review": "No remaining issue was identified in the inspected frames and local temporal samples."
+  },
+  "playback": {
+    "status": "pending_browser_check"
+  },
+  "audio_listening": {
+    "status": "not_reviewed",
+    "reason": "The available review runtime cannot perceive audio input. Decode, loudness and synthesis word-boundary alignment were measured; no claim of listened pronunciation or mix approval is made."
+  },
+  "originality": {
+    "subject": "One model request and response loop",
+    "techniques": [
+      "semantic-atlas-camera",
+      "representation-flow",
+      "causal-scan-trace",
+      "motion-sound-design",
+      "github-video-embed"
+    ],
+    "scope": "Product-specific scene code; no earlier film storyboard or artwork reused."
+  }
+}

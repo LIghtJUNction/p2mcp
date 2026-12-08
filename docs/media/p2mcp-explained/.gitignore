@@ -1,0 +1,9 @@
+/out/
+/inspection/
+/node_modules/
+/fonts/*.ttf
+/audio/deps/
+/audio/*.mp3
+/audio/*.wav
+/audio/0*.json
+__pycache__/

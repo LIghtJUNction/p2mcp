@@ -1,0 +1,12 @@
+{
+  "name": "p2mcp-explained",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "render": "node render.mjs --audio out/narration-mix.wav --out out/p2mcp-explained-zh-CN-1080p.mp4",
+    "teaser": "node render.mjs --teaser --width 1280 --fps 30 --out out/teaser.mp4"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "0.1.100"
+  }
+}

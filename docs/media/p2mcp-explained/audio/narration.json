@@ -1,0 +1,1998 @@
+{
+  "engine": "edge-tts 7.4.2",
+  "voice": "zh-CN-YunxiNeural",
+  "rate": "+4%",
+  "total_speech_duration": 102.60000000000001,
+  "segments": [
+    {
+      "id": "opening",
+      "index": 1,
+      "mp3": "01-opening.mp3",
+      "wav": "01-opening.wav",
+      "spoken_text": "你在 Codex 里输入任务。模型的回答，能交给另一个 AI 来完成吗？P two M C P，把这条连接接通了。",
+      "display_text": "你在 Codex 里输入任务。模型的回答，能交给另一个 AI 来完成吗？p2mcp，把这条连接接通了。",
+      "duration": 9.912,
+      "voice": "zh-CN-YunxiNeural",
+      "rate": "+4%",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "mp3",
+            "sample_rate": "24000",
+            "channels": 1
+          }
+        ],
+        "format": {
+          "duration": "9.912000"
+        }
+      },
+      "captions": [
+        {
+          "start": 0.09808,
+          "end": 1.72067,
+          "text": "你在 Codex 里输入任务。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 2.27162,
+          "end": 5.78125,
+          "text": "模型的回答，能交给另一个 AI 来完成吗？",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 6.32212,
+          "end": 9.0745,
+          "text": "p2mcp，把这条连接接通了。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        }
+      ],
+      "word_boundaries": [
+        {
+          "type": "WordBoundary",
+          "offset": 980830,
+          "duration": 1442080,
+          "text": "你"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 2422910,
+          "duration": 1322080,
+          "text": "在"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 3985410,
+          "duration": 5047910,
+          "text": "Codex"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 9033750,
+          "duration": 1682500,
+          "text": "里"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 10956660,
+          "duration": 2403750,
+          "text": "输入"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 13480830,
+          "duration": 3725830,
+          "text": "任务"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 22716250,
+          "duration": 3245000,
+          "text": "模型"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 25961660,
+          "duration": 721250,
+          "text": "的"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 26802910,
+          "duration": 5168330,
+          "text": "回答"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 35336660,
+          "duration": 1562500,
+          "text": "能"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 37019160,
+          "duration": 2764580,
+          "text": "交给"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 40024160,
+          "duration": 1081660,
+          "text": "另"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 41105830,
+          "duration": 3725830,
+          "text": "一个"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 45913330,
+          "duration": 5649160,
+          "text": "AI"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 51682500,
+          "duration": 961660,
+          "text": "来"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 52764580,
+          "duration": 3125000,
+          "text": "完成"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 55889580,
+          "duration": 1922910,
+          "text": "吗"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 63221250,
+          "duration": 3365410,
+          "text": "P"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 66586660,
+          "duration": 2283750,
+          "text": "two"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 68990410,
+          "duration": 2403750,
+          "text": "M"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 71394160,
+          "duration": 2764580,
+          "text": "C"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 74158750,
+          "duration": 2764580,
+          "text": "P"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 78725830,
+          "duration": 1322080,
+          "text": "把"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 80047910,
+          "duration": 961660,
+          "text": "这"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 81009580,
+          "duration": 1202080,
+          "text": "条"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 82331660,
+          "duration": 3125000,
+          "text": "连接"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 85697080,
+          "duration": 3125000,
+          "text": "接通"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 88822080,
+          "duration": 1922910,
+          "text": "了"
+        }
+      ],
+      "listening_review": "not_reviewed",
+      "signal_checks": {
+        "peak_dbfs": -5.5,
+        "rms_dbfs": -24.29,
+        "clipped_samples": 0
+      }
+    },
+    {
+      "id": "roles",
+      "index": 2,
+      "mp3": "02-roles.mp3",
+      "wav": "02-roles.wav",
+      "spoken_text": "先看分工。Codex 整理上下文、提供工具，并执行操作。外部 AI 负责读取请求，决定接下来做什么。",
+      "display_text": "先看分工。Codex 整理上下文、提供工具，并执行操作。外部 AI 负责读取请求，决定接下来做什么。",
+      "duration": 10.608,
+      "voice": "zh-CN-YunxiNeural",
+      "rate": "+4%",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "mp3",
+            "sample_rate": "24000",
+            "channels": 1
+          }
+        ],
+        "format": {
+          "duration": "10.608000"
+        }
+      },
+      "captions": [
+        {
+          "start": 0.09808,
+          "end": 1.01154,
+          "text": "先看分工。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 1.5625,
+          "end": 5.46875,
+          "text": "Codex 整理上下文、提供工具，并执行操作。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 6.02163,
+          "end": 8.32933,
+          "text": "外部 AI 负责读取请求，",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 8.56971,
+          "end": 9.77167,
+          "text": "决定接下来做什么。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        }
+      ],
+      "word_boundaries": [
+        {
+          "type": "WordBoundary",
+          "offset": 980830,
+          "duration": 3125000,
+          "text": "先"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 4105830,
+          "duration": 1562500,
+          "text": "看"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 5788330,
+          "duration": 4327080,
+          "text": "分工"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 15625000,
+          "duration": 7812500,
+          "text": "Codex"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 24399160,
+          "duration": 3125000,
+          "text": "整理"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 27644160,
+          "duration": 6130000,
+          "text": "上下文"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 35577080,
+          "duration": 3005000,
+          "text": "提供"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 38702080,
+          "duration": 4086660,
+          "text": "工具"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 44831660,
+          "duration": 2163330,
+          "text": "并"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 47115410,
+          "duration": 3485410,
+          "text": "执行"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 50721250,
+          "duration": 3966250,
+          "text": "操作"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 60216250,
+          "duration": 5168330,
+          "text": "外部"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 66466250,
+          "duration": 4567500,
+          "text": "AI"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 71153750,
+          "duration": 3125000,
+          "text": "负责"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 74399160,
+          "duration": 3245000,
+          "text": "读取"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 77764580,
+          "duration": 5528750,
+          "text": "请求"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 85697080,
+          "duration": 3365410,
+          "text": "决定"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 89302910,
+          "duration": 3846250,
+          "text": "接下来"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 93389580,
+          "duration": 1322080,
+          "text": "做"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 94711660,
+          "duration": 3005000,
+          "text": "什么"
+        }
+      ],
+      "listening_review": "not_reviewed",
+      "signal_checks": {
+        "peak_dbfs": -2.67,
+        "rms_dbfs": -24.92,
+        "clipped_samples": 0
+      }
+    },
+    {
+      "id": "wrap",
+      "index": 3,
+      "mp3": "03-wrap.mp3",
+      "wav": "03-wrap.wav",
+      "spoken_text": "运行 P two M C P wrap Codex。启动适配器把模型请求接到本地接口。Codex 发出的，仍然是它熟悉的模型协议。",
+      "display_text": "运行 p2mcp wrap codex。启动适配器把模型请求接到本地接口。Codex 发出的，仍然是它熟悉的模型协议。",
+      "duration": 11.448,
+      "voice": "zh-CN-YunxiNeural",
+      "rate": "+4%",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "mp3",
+            "sample_rate": "24000",
+            "channels": 1
+          }
+        ],
+        "format": {
+          "duration": "11.448000"
+        }
+      },
+      "captions": [
+        {
+          "start": 0.09808,
+          "end": 3.21104,
+          "text": "运行 p2mcp wrap codex。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 3.762,
+          "end": 6.80288,
+          "text": "启动适配器把模型请求接到本地接口。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 7.35575,
+          "end": 10.58896,
+          "text": "Codex 发出的，仍然是它熟悉的模型协议。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        }
+      ],
+      "word_boundaries": [
+        {
+          "type": "WordBoundary",
+          "offset": 980830,
+          "duration": 5408750,
+          "text": "运行"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 6509580,
+          "duration": 3125000,
+          "text": "P"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 9634580,
+          "duration": 1922910,
+          "text": "two"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 11677910,
+          "duration": 2283750,
+          "text": "M"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 13961660,
+          "duration": 4086660,
+          "text": "C"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 18168330,
+          "duration": 4927910,
+          "text": "P"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 23096250,
+          "duration": 2644160,
+          "text": "wrap"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 25860410,
+          "duration": 6250000,
+          "text": "Codex"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 37620000,
+          "duration": 3725830,
+          "text": "启动"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 41466250,
+          "duration": 5889580,
+          "text": "适配器"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 48317500,
+          "duration": 1802910,
+          "text": "把"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 50240410,
+          "duration": 3245000,
+          "text": "模型"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 53605830,
+          "duration": 3846250,
+          "text": "请求"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 57572080,
+          "duration": 3125000,
+          "text": "接到"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 60937500,
+          "duration": 3125000,
+          "text": "本地"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 64182500,
+          "duration": 3846250,
+          "text": "接口"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 73557500,
+          "duration": 5649160,
+          "text": "Codex"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 79327080,
+          "duration": 2884580,
+          "text": "发出"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 82211660,
+          "duration": 2644160,
+          "text": "的"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 87500000,
+          "duration": 3485410,
+          "text": "仍然"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 90985410,
+          "duration": 1081660,
+          "text": "是"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 92187500,
+          "duration": 1202080,
+          "text": "它"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 93630000,
+          "duration": 3605410,
+          "text": "熟悉"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 97235410,
+          "duration": 1081660,
+          "text": "的"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 98557500,
+          "duration": 3605830,
+          "text": "模型"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 102283750,
+          "duration": 3605830,
+          "text": "协议"
+        }
+      ],
+      "listening_review": "not_reviewed",
+      "signal_checks": {
+        "peak_dbfs": -5.77,
+        "rms_dbfs": -24.68,
+        "clipped_samples": 0
+      }
+    },
+    {
+      "id": "receive",
+      "index": 4,
+      "mp3": "04-receive.mp3",
+      "wav": "04-receive.wav",
+      "spoken_text": "一条请求里，带着指令、对话历史和工具定义。P two M C P 把请求放进队列。外部 AI 用 receive，读取这些内容。",
+      "display_text": "一条请求里，带着指令、对话历史和工具定义。p2mcp 把请求放进队列。外部 AI 用 receive，读取这些内容。",
+      "duration": 12.048,
+      "voice": "zh-CN-YunxiNeural",
+      "rate": "+4%",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "mp3",
+            "sample_rate": "24000",
+            "channels": 1
+          }
+        ],
+        "format": {
+          "duration": "12.048000"
+        }
+      },
+      "captions": [
+        {
+          "start": 0.09808,
+          "end": 1.99712,
+          "text": "一条请求里，带着指令、",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 2.30963,
+          "end": 4.20867,
+          "text": "对话历史和工具定义。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 4.75962,
+          "end": 7.35575,
+          "text": "p2mcp 把请求放进队列。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 7.90867,
+          "end": 11.18988,
+          "text": "外部 AI 用 receive，读取这些内容。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        }
+      ],
+      "word_boundaries": [
+        {
+          "type": "WordBoundary",
+          "offset": 980830,
+          "duration": 2764580,
+          "text": "一条"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 3865410,
+          "duration": 4447080,
+          "text": "请求"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 8312500,
+          "duration": 2403750,
+          "text": "里"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 13120000,
+          "duration": 1562500,
+          "text": "带"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 14682500,
+          "duration": 841250,
+          "text": "着"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 15644160,
+          "duration": 4327080,
+          "text": "指令"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 23096250,
+          "duration": 3846250,
+          "text": "对话"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 27062500,
+          "duration": 4807500,
+          "text": "历史"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 33072080,
+          "duration": 1682500,
+          "text": "和"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 34875000,
+          "duration": 3485410,
+          "text": "工具"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 38480830,
+          "duration": 3605830,
+          "text": "定义"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 47596250,
+          "duration": 3125000,
+          "text": "P"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 50721250,
+          "duration": 2043330,
+          "text": "two"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 52884580,
+          "duration": 2403750,
+          "text": "M"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 55288330,
+          "duration": 2644160,
+          "text": "C"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 57932500,
+          "duration": 2884580,
+          "text": "P"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 61899160,
+          "duration": 1682500,
+          "text": "把"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 63702080,
+          "duration": 3605410,
+          "text": "请求"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 67307500,
+          "duration": 2644160,
+          "text": "放进"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 70072080,
+          "duration": 3485410,
+          "text": "队列"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 79086660,
+          "duration": 4927910,
+          "text": "外部"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 85096250,
+          "duration": 5047910,
+          "text": "AI"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 90264580,
+          "duration": 2884580,
+          "text": "用"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 93389580,
+          "duration": 5889580,
+          "text": "receive"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 101922910,
+          "duration": 3605830,
+          "text": "读取"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 105769160,
+          "duration": 2043330,
+          "text": "这些"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 107932500,
+          "duration": 3966250,
+          "text": "内容"
+        }
+      ],
+      "listening_review": "not_reviewed",
+      "signal_checks": {
+        "peak_dbfs": -3.35,
+        "rms_dbfs": -24.37,
+        "clipped_samples": 0
+      }
+    },
+    {
+      "id": "respond",
+      "index": 5,
+      "mp3": "05-respond.mp3",
+      "wav": "05-respond.wav",
+      "spoken_text": "想执行操作，就用 respond 返回工具调用。比如，请 exec command 执行 P W D。P two M C P 把它编码回原来的模型响应。",
+      "display_text": "想执行操作，就用 respond 返回工具调用。比如，请 exec_command 执行 pwd。p2mcp 把它编码回原来的模型响应。",
+      "duration": 11.736,
+      "voice": "zh-CN-YunxiNeural",
+      "rate": "+4%",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "mp3",
+            "sample_rate": "24000",
+            "channels": 1
+          }
+        ],
+        "format": {
+          "duration": "11.736000"
+        }
+      },
+      "captions": [
+        {
+          "start": 0.09808,
+          "end": 3.46346,
+          "text": "想执行操作，就用 respond 返回工具调用。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 4.01442,
+          "end": 7.33175,
+          "text": "比如，请 exec_command 执行 pwd。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 7.87258,
+          "end": 10.88942,
+          "text": "p2mcp 把它编码回原来的模型响应。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        }
+      ],
+      "word_boundaries": [
+        {
+          "type": "WordBoundary",
+          "offset": 980830,
+          "duration": 3125000,
+          "text": "想"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 4346250,
+          "duration": 2764580,
+          "text": "执行"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 7230830,
+          "duration": 4206660,
+          "text": "操作"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 12759580,
+          "duration": 1802910,
+          "text": "就"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 14562500,
+          "duration": 2644160,
+          "text": "用"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 17447080,
+          "duration": 6490410,
+          "text": "respond"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 24177910,
+          "duration": 3846250,
+          "text": "返回"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 28144160,
+          "duration": 2884580,
+          "text": "工具"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 31149160,
+          "duration": 3485410,
+          "text": "调用"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 40144160,
+          "duration": 4567500,
+          "text": "比如"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 47475830,
+          "duration": 3485410,
+          "text": "请"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 50961660,
+          "duration": 3966250,
+          "text": "exec"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 55047910,
+          "duration": 5288330,
+          "text": "command"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 61297910,
+          "duration": 3365410,
+          "text": "执行"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 64663330,
+          "duration": 2644160,
+          "text": "P"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 67547910,
+          "duration": 3485410,
+          "text": "W"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 71033750,
+          "duration": 2283750,
+          "text": "D"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 78725830,
+          "duration": 2764580,
+          "text": "P"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 81490410,
+          "duration": 1802910,
+          "text": "two"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 83413330,
+          "duration": 2283750,
+          "text": "M"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 85697080,
+          "duration": 2403750,
+          "text": "C"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 88100830,
+          "duration": 3125000,
+          "text": "P"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 91346250,
+          "duration": 1442080,
+          "text": "把"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 92788330,
+          "duration": 961660,
+          "text": "它"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 93870000,
+          "duration": 2644160,
+          "text": "编码"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 96514580,
+          "duration": 2283750,
+          "text": "回"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 99038330,
+          "duration": 2644160,
+          "text": "原来"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 101682500,
+          "duration": 721250,
+          "text": "的"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 102524160,
+          "duration": 2884580,
+          "text": "模型"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 105528750,
+          "duration": 3365410,
+          "text": "响应"
+        }
+      ],
+      "listening_review": "not_reviewed",
+      "signal_checks": {
+        "peak_dbfs": -3.57,
+        "rms_dbfs": -24.64,
+        "clipped_samples": 0
+      }
+    },
+    {
+      "id": "execution",
+      "index": 6,
+      "mp3": "06-execution.mp3",
+      "wav": "06-execution.wav",
+      "spoken_text": "真正运行命令的是 Codex。工具输出进入上下文，再组成下一条模型请求。外部 AI 读到真实结果，就能继续决策。",
+      "display_text": "真正运行命令的是 Codex。工具输出进入上下文，再组成下一条模型请求。外部 AI 读到真实结果，就能继续决策。",
+      "duration": 11.784,
+      "voice": "zh-CN-YunxiNeural",
+      "rate": "+4%",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "mp3",
+            "sample_rate": "24000",
+            "channels": 1
+          }
+        ],
+        "format": {
+          "duration": "11.784000"
+        }
+      },
+      "captions": [
+        {
+          "start": 0.09808,
+          "end": 2.39375,
+          "text": "真正运行命令的是 Codex。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 2.94471,
+          "end": 4.87979,
+          "text": "工具输出进入上下文，",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 5.10817,
+          "end": 6.95913,
+          "text": "再组成下一条模型请求。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 7.512,
+          "end": 10.9375,
+          "text": "外部 AI 读到真实结果，就能继续决策。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        }
+      ],
+      "word_boundaries": [
+        {
+          "type": "WordBoundary",
+          "offset": 980830,
+          "duration": 4086660,
+          "text": "真正"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 5187500,
+          "duration": 3245000,
+          "text": "运行"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 8552910,
+          "duration": 2403750,
+          "text": "命令"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 10956660,
+          "duration": 841250,
+          "text": "的"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 11918330,
+          "duration": 3365410,
+          "text": "是"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 16365410,
+          "duration": 7572080,
+          "text": "Codex"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 29447080,
+          "duration": 3125000,
+          "text": "工具"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 32692500,
+          "duration": 5168330,
+          "text": "输出"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 38822080,
+          "duration": 3365410,
+          "text": "进入"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 42307500,
+          "duration": 6490410,
+          "text": "上下文"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 51081660,
+          "duration": 1802910,
+          "text": "再"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 53005000,
+          "duration": 3605830,
+          "text": "组成"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 56850830,
+          "duration": 2043330,
+          "text": "下"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 58894160,
+          "duration": 2524160,
+          "text": "一条"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 61658750,
+          "duration": 3125000,
+          "text": "模型"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 64903750,
+          "duration": 4687500,
+          "text": "请求"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 75120000,
+          "duration": 5168330,
+          "text": "外部"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 81370000,
+          "duration": 5408750,
+          "text": "AI"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 86899160,
+          "duration": 1201660,
+          "text": "读"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 88100830,
+          "duration": 1442500,
+          "text": "到"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 89783750,
+          "duration": 3125000,
+          "text": "真实"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 93028750,
+          "duration": 3966250,
+          "text": "结果"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 98677910,
+          "duration": 1682500,
+          "text": "就"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 100360410,
+          "duration": 1442500,
+          "text": "能"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 102043330,
+          "duration": 3125000,
+          "text": "继续"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 105288330,
+          "duration": 4086660,
+          "text": "决策"
+        }
+      ],
+      "listening_review": "not_reviewed",
+      "signal_checks": {
+        "peak_dbfs": -2.58,
+        "rms_dbfs": -23.67,
+        "clipped_samples": 0
+      }
+    },
+    {
+      "id": "conversation",
+      "index": 7,
+      "mp3": "07-conversation.mp3",
+      "wav": "07-conversation.wav",
+      "spoken_text": "每次模型请求都有 request I D。同一会话的多次请求，由 conversation I D 关联。保留前文，再用 cursor 只读新增内容。历史改写时，回退完整读取。",
+      "display_text": "每次模型请求都有 request ID。同一会话的多次请求，由 conversation ID 关联。保留前文，再用 cursor 只读新增内容。历史改写时，回退完整读取。",
+      "duration": 14.544,
+      "voice": "zh-CN-YunxiNeural",
+      "rate": "+4%",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "mp3",
+            "sample_rate": "24000",
+            "channels": 1
+          }
+        ],
+        "format": {
+          "duration": "14.544000"
+        }
+      },
+      "captions": [
+        {
+          "start": 0.09808,
+          "end": 2.62208,
+          "text": "每次模型请求都有 request ID。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 3.16104,
+          "end": 6.68267,
+          "text": "同一会话的多次请求，由 conversation ID 关联。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 7.23558,
+          "end": 10.39663,
+          "text": "保留前文，再用 cursor 只读新增内容。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 10.9495,
+          "end": 13.68988,
+          "text": "历史改写时，回退完整读取。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        }
+      ],
+      "word_boundaries": [
+        {
+          "type": "WordBoundary",
+          "offset": 980830,
+          "duration": 3365410,
+          "text": "每次"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 4466250,
+          "duration": 2644160,
+          "text": "模型"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 7230830,
+          "duration": 4927910,
+          "text": "请求"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 13120000,
+          "duration": 1682500,
+          "text": "都"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 14802910,
+          "duration": 2163330,
+          "text": "有"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 17206660,
+          "duration": 4687500,
+          "text": "request"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 22014580,
+          "duration": 2042910,
+          "text": "I"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 24057500,
+          "duration": 2163330,
+          "text": "D"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 31610410,
+          "duration": 2764580,
+          "text": "同一"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 34495000,
+          "duration": 2764580,
+          "text": "会话"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 37259580,
+          "duration": 1442500,
+          "text": "的"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 38942500,
+          "duration": 2644160,
+          "text": "多次"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 41706660,
+          "duration": 5047910,
+          "text": "请求"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 48557500,
+          "duration": 2403750,
+          "text": "由"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 51202080,
+          "duration": 7692500,
+          "text": "conversation"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 59014580,
+          "duration": 2163330,
+          "text": "I"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 61177910,
+          "duration": 1322080,
+          "text": "D"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 62620000,
+          "duration": 4206660,
+          "text": "关联"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 72355830,
+          "duration": 3125000,
+          "text": "保留"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 75600830,
+          "duration": 4807500,
+          "text": "前文"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 82091250,
+          "duration": 1682500,
+          "text": "再"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 83774160,
+          "duration": 1802910,
+          "text": "用"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 85817500,
+          "duration": 5408750,
+          "text": "cursor"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 92187500,
+          "duration": 2403750,
+          "text": "只"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 94591250,
+          "duration": 1442500,
+          "text": "读"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 96274160,
+          "duration": 3725830,
+          "text": "新增"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 100120000,
+          "duration": 3846250,
+          "text": "内容"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 109495000,
+          "duration": 3485410,
+          "text": "历史"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 113100830,
+          "duration": 3485410,
+          "text": "改写"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 116586660,
+          "duration": 3725830,
+          "text": "时"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 122596250,
+          "duration": 5288330,
+          "text": "回退"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 128125000,
+          "duration": 3846250,
+          "text": "完整"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 132091250,
+          "duration": 4807500,
+          "text": "读取"
+        }
+      ],
+      "listening_review": "not_reviewed",
+      "signal_checks": {
+        "peak_dbfs": -2.71,
+        "rms_dbfs": -23.82,
+        "clipped_samples": 0
+      }
+    },
+    {
+      "id": "remote",
+      "index": 8,
+      "mp3": "08-remote.mp3",
+      "wav": "08-remote.wav",
+      "spoken_text": "需要远程连接时，可以用 S S M C P 发布 M C P 入口。执行权限取决于工具运行器的启动配置，发布入口与运行工具各司其职。",
+      "display_text": "需要远程连接时，可以用 SSMCP 发布 MCP 入口。执行权限取决于工具运行器的启动配置，发布入口与运行工具各司其职。",
+      "duration": 12.216,
+      "voice": "zh-CN-YunxiNeural",
+      "rate": "+4%",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "mp3",
+            "sample_rate": "24000",
+            "channels": 1
+          }
+        ],
+        "format": {
+          "duration": "12.216000"
+        }
+      },
+      "captions": [
+        {
+          "start": 0.09808,
+          "end": 4.7495,
+          "text": "需要远程连接时，可以用 SSMCP 发布 MCP 入口。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 5.3005,
+          "end": 8.49758,
+          "text": "执行权限取决于工具运行器的启动配置，",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 8.79808,
+          "end": 11.37021,
+          "text": "发布入口与运行工具各司其职。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        }
+      ],
+      "word_boundaries": [
+        {
+          "type": "WordBoundary",
+          "offset": 980830,
+          "duration": 3125000,
+          "text": "需要"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 4346250,
+          "duration": 2764580,
+          "text": "远程"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 7230830,
+          "duration": 2644160,
+          "text": "连接"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 9875000,
+          "duration": 3846250,
+          "text": "时"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 15524160,
+          "duration": 2043330,
+          "text": "可以"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 17687500,
+          "duration": 2644160,
+          "text": "用"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 20331660,
+          "duration": 2884580,
+          "text": "S"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 23336660,
+          "duration": 2524160,
+          "text": "S"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 25980830,
+          "duration": 2163330,
+          "text": "M"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 28264580,
+          "duration": 2884580,
+          "text": "C"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 31149160,
+          "duration": 1081660,
+          "text": "P"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 32350830,
+          "duration": 3846250,
+          "text": "发布"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 37278750,
+          "duration": 2163330,
+          "text": "M"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 39442500,
+          "duration": 3125000,
+          "text": "C"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 42567500,
+          "duration": 1322080,
+          "text": "P"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 44009580,
+          "duration": 3485410,
+          "text": "入口"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 53005000,
+          "duration": 3605830,
+          "text": "执行"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 56730830,
+          "duration": 4807500,
+          "text": "权限"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 62500000,
+          "duration": 5408750,
+          "text": "取决于"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 68149160,
+          "duration": 3125000,
+          "text": "工具"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 71394160,
+          "duration": 4327080,
+          "text": "运行器"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 75721250,
+          "duration": 1322080,
+          "text": "的"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 77283750,
+          "duration": 3125000,
+          "text": "启动"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 80528750,
+          "duration": 4447080,
+          "text": "配置"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 87980830,
+          "duration": 3125000,
+          "text": "发布"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 91225830,
+          "duration": 4567500,
+          "text": "入口"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 96033750,
+          "duration": 1202080,
+          "text": "与"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 97355830,
+          "duration": 3005000,
+          "text": "运行"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 100480830,
+          "duration": 4086660,
+          "text": "工具"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 105649160,
+          "duration": 8052910,
+          "text": "各司其职"
+        }
+      ],
+      "listening_review": "not_reviewed",
+      "signal_checks": {
+        "peak_dbfs": -3.61,
+        "rms_dbfs": -24.99,
+        "clipped_samples": 0
+      }
+    },
+    {
+      "id": "closing",
+      "index": 9,
+      "mp3": "09-closing.mp3",
+      "wav": "09-closing.wav",
+      "spoken_text": "接入模型接口，交换请求与回答，让现有工具继续工作。这就是 P two M C P。",
+      "display_text": "接入模型接口，交换请求与回答，让现有工具继续工作。这就是 p2mcp。",
+      "duration": 8.304,
+      "voice": "zh-CN-YunxiNeural",
+      "rate": "+4%",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "mp3",
+            "sample_rate": "24000",
+            "channels": 1
+          }
+        ],
+        "format": {
+          "duration": "8.304000"
+        }
+      },
+      "captions": [
+        {
+          "start": 0.09808,
+          "end": 2.8505,
+          "text": "接入模型接口，交换请求与回答，",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 3.07883,
+          "end": 4.7255,
+          "text": "让现有工具继续工作。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        },
+        {
+          "start": 5.27646,
+          "end": 7.47596,
+          "text": "这就是 p2mcp。",
+          "alignment": "authored-phrase-to-synthesis-word-boundaries",
+          "listening_verification": "not_reviewed"
+        }
+      ],
+      "word_boundaries": [
+        {
+          "type": "WordBoundary",
+          "offset": 980830,
+          "duration": 3605830,
+          "text": "接入"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 4827080,
+          "duration": 3485410,
+          "text": "模型"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 8432500,
+          "duration": 3846250,
+          "text": "接口"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 14682500,
+          "duration": 4086660,
+          "text": "交换"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 18889580,
+          "duration": 3725830,
+          "text": "请求"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 22855830,
+          "duration": 600830,
+          "text": "与"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 23577080,
+          "duration": 4927910,
+          "text": "回答"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 30788330,
+          "duration": 2163330,
+          "text": "让"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 33072080,
+          "duration": 3245000,
+          "text": "现有"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 36437500,
+          "duration": 3966250,
+          "text": "工具"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 40644160,
+          "duration": 2884580,
+          "text": "继续"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 43649160,
+          "duration": 3605830,
+          "text": "工作"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 52764580,
+          "duration": 1802910,
+          "text": "这"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 54567500,
+          "duration": 1201660,
+          "text": "就"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 55769160,
+          "duration": 3365410,
+          "text": "是"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 60216250,
+          "duration": 3485410,
+          "text": "P"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 63702080,
+          "duration": 2403750,
+          "text": "two"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 66225830,
+          "duration": 2764580,
+          "text": "M"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 68990410,
+          "duration": 3004580,
+          "text": "C"
+        },
+        {
+          "type": "WordBoundary",
+          "offset": 71995000,
+          "duration": 2764580,
+          "text": "P"
+        }
+      ],
+      "listening_review": "not_reviewed",
+      "signal_checks": {
+        "peak_dbfs": -2.44,
+        "rms_dbfs": -22.82,
+        "clipped_samples": 0
+      }
+    }
+  ],
+  "verification": {
+    "decoded": "passed; ffmpeg to mono 48000 Hz PCM",
+    "duration": "measured by ffprobe",
+    "word_alignment": "provider metadata; not auditioned",
+    "pronunciation": "not_reviewed; no hearing input available",
+    "listening": "not_reviewed",
+    "audio_input": "Unavailable: functions.audio returned audio content omitted because you do not support audio input"
+  },
+  "pronunciation_map": {
+    "p2mcp": "P two M C P",
+    "SSMCP": "S S M C P",
+    "MCP": "M C P",
+    "exec_command": "exec command",
+    "pwd": "P W D",
+    "request ID": "request I D",
+    "conversation ID": "conversation I D"
+  },
+  "caption_note": "Phrase boundaries authored from meaning; timings taken from actual provider word metadata, with no character-rate interpolation."
+}

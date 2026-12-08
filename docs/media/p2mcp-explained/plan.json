@@ -1,0 +1,637 @@
+{
+  "schema_version": 1,
+  "video": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "duration": 113.0,
+    "audio": "required",
+    "codec": "h264",
+    "pixel_format": "yuv420p"
+  },
+  "shots": [
+    {
+      "id": "intro",
+      "start": 0.0,
+      "end": 10.933333,
+      "purpose": "Introduce a request and answer that complete a round trip through p2mcp.",
+      "focal_subject": "intro",
+      "camera_reason": "Hold the causal relation; change framing at the next explanatory unit."
+    },
+    {
+      "id": "roles",
+      "start": 10.933333,
+      "end": 22.566667,
+      "purpose": "Separate the harness execution/context role from the external AI decision role.",
+      "focal_subject": "roles",
+      "camera_reason": "Hold the causal relation; change framing at the next explanatory unit."
+    },
+    {
+      "id": "launch",
+      "start": 22.566667,
+      "end": 35.033333,
+      "purpose": "Show wrap selecting the adapter and routing Codex to the local Responses endpoint.",
+      "focal_subject": "launch",
+      "camera_reason": "Hold the causal relation; change framing at the next explanatory unit."
+    },
+    {
+      "id": "request",
+      "start": 35.033333,
+      "end": 48.1,
+      "purpose": "Expand one request into instructions, history and tool definitions, then read it with receive.",
+      "focal_subject": "request",
+      "camera_reason": "Hold the causal relation; change framing at the next explanatory unit."
+    },
+    {
+      "id": "respond",
+      "start": 48.1,
+      "end": 60.866667,
+      "purpose": "Construct a tool call with respond and return it as the native model response.",
+      "focal_subject": "respond",
+      "camera_reason": "Hold the causal relation; change framing at the next explanatory unit."
+    },
+    {
+      "id": "execute",
+      "start": 60.866667,
+      "end": 73.666667,
+      "purpose": "Execute the illustrative command in Codex, then send its actual-shaped output in a new request.",
+      "focal_subject": "execute",
+      "camera_reason": "Hold the causal relation; change framing at the next explanatory unit."
+    },
+    {
+      "id": "continuity",
+      "start": 73.666667,
+      "end": 89.233333,
+      "purpose": "Preserve one conversation while request IDs change; explain cursor history retention.",
+      "focal_subject": "continuity",
+      "camera_reason": "Hold the causal relation; change framing at the next explanatory unit."
+    },
+    {
+      "id": "remote",
+      "start": 89.233333,
+      "end": 102.466667,
+      "purpose": "Extend only the MCP side through optional SSMCP and locate execution permissions at the harness.",
+      "focal_subject": "remote",
+      "camera_reason": "Hold the causal relation; change framing at the next explanatory unit."
+    },
+    {
+      "id": "close",
+      "start": 102.466667,
+      "end": 113.0,
+      "purpose": "Resolve the full request/response cycle and give the project destination.",
+      "focal_subject": "close",
+      "camera_reason": "Hold the causal relation; change framing at the next explanatory unit."
+    }
+  ],
+  "events": [
+    {
+      "id": "request_depart",
+      "at": 14.307,
+      "kind": "illustrated-mechanism"
+    },
+    {
+      "id": "wrap_route",
+      "at": 29.049333,
+      "kind": "illustrated-mechanism"
+    },
+    {
+      "id": "receive_ready",
+      "at": 43.526667,
+      "kind": "illustrated-mechanism"
+    },
+    {
+      "id": "respond_ready",
+      "at": 53.206667,
+      "kind": "illustrated-mechanism"
+    },
+    {
+      "id": "tool_output",
+      "at": 64.450667,
+      "kind": "illustrated-mechanism"
+    },
+    {
+      "id": "next_request",
+      "at": 68.546667,
+      "kind": "illustrated-mechanism"
+    },
+    {
+      "id": "request_r2",
+      "at": 78.181,
+      "kind": "illustrated-mechanism"
+    },
+    {
+      "id": "remote_publish",
+      "at": 92.674,
+      "kind": "illustrated-mechanism"
+    }
+  ],
+  "sound_cues": [
+    {
+      "id": "request_depart",
+      "event": "request_depart",
+      "duration": 0.4
+    },
+    {
+      "id": "wrap_route",
+      "event": "wrap_route",
+      "duration": 0.4
+    },
+    {
+      "id": "receive_ready",
+      "event": "receive_ready",
+      "duration": 0.4
+    },
+    {
+      "id": "respond_ready",
+      "event": "respond_ready",
+      "duration": 0.4
+    },
+    {
+      "id": "tool_output",
+      "event": "tool_output",
+      "duration": 0.4
+    },
+    {
+      "id": "next_request",
+      "event": "next_request",
+      "duration": 0.4
+    },
+    {
+      "id": "request_r2",
+      "event": "request_r2",
+      "duration": 0.4
+    },
+    {
+      "id": "remote_publish",
+      "event": "remote_publish",
+      "duration": 0.4
+    }
+  ],
+  "text": [
+    {
+      "id": "intro-1",
+      "text": "你在 Codex 里输入任务。",
+      "enter": 0.44808,
+      "readable_from": 0.44808,
+      "readable_until": 2.23067,
+      "exit": 2.23067,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "intro-2",
+      "text": "模型的回答，能交给另一个 AI 来完成吗？",
+      "enter": 2.62162,
+      "readable_from": 2.62162,
+      "readable_until": 6.29125,
+      "exit": 6.29125,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "intro-3",
+      "text": "p2mcp，把这条连接接通了。",
+      "enter": 6.67212,
+      "readable_from": 6.67212,
+      "readable_until": 9.5845,
+      "exit": 9.5845,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "roles-1",
+      "text": "先看分工。",
+      "enter": 11.381413,
+      "readable_from": 11.381413,
+      "readable_until": 12.454873,
+      "exit": 12.454873,
+      "min_hold": 1.073459999999999,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "roles-2",
+      "text": "Codex 整理上下文、提供工具，并执行操作。",
+      "enter": 12.845833,
+      "readable_from": 12.845833,
+      "readable_until": 16.912083,
+      "exit": 16.912083,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "roles-3",
+      "text": "外部 AI 负责读取请求，",
+      "enter": 17.304963,
+      "readable_from": 17.304963,
+      "readable_until": 19.772663,
+      "exit": 19.772663,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "roles-4",
+      "text": "决定接下来做什么。",
+      "enter": 19.853043,
+      "readable_from": 19.853043,
+      "readable_until": 21.215003,
+      "exit": 21.215003,
+      "min_hold": 1.3619599999999998,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "launch-1",
+      "text": "运行 p2mcp wrap codex。",
+      "enter": 23.014747,
+      "readable_from": 23.014747,
+      "readable_until": 26.287707,
+      "exit": 26.287707,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "launch-2",
+      "text": "启动适配器把模型请求接到本地接口。",
+      "enter": 26.678667,
+      "readable_from": 26.678667,
+      "readable_until": 29.879547,
+      "exit": 29.879547,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "launch-3",
+      "text": "Codex 发出的，仍然是它熟悉的模型协议。",
+      "enter": 30.272417,
+      "readable_from": 30.272417,
+      "readable_until": 33.665627,
+      "exit": 33.665627,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "request-1",
+      "text": "一条请求里，带着指令、",
+      "enter": 35.481413,
+      "readable_from": 35.481413,
+      "readable_until": 37.540453,
+      "exit": 37.540453,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "request-2",
+      "text": "对话历史和工具定义。",
+      "enter": 37.692963,
+      "readable_from": 37.692963,
+      "readable_until": 39.752003,
+      "exit": 39.752003,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "request-3",
+      "text": "p2mcp 把请求放进队列。",
+      "enter": 40.142953,
+      "readable_from": 40.142953,
+      "readable_until": 42.899083,
+      "exit": 42.899083,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "request-4",
+      "text": "外部 AI 用 receive，读取这些内容。",
+      "enter": 43.292003,
+      "readable_from": 43.292003,
+      "readable_until": 46.733213,
+      "exit": 46.733213,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "respond-1",
+      "text": "想执行操作，就用 respond 返回工具调用。",
+      "enter": 48.54808,
+      "readable_from": 48.54808,
+      "readable_until": 52.07346,
+      "exit": 52.07346,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "respond-2",
+      "text": "比如，请 exec_command 执行 pwd。",
+      "enter": 52.46442,
+      "readable_from": 52.46442,
+      "readable_until": 55.94175,
+      "exit": 55.94175,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "respond-3",
+      "text": "p2mcp 把它编码回原来的模型响应。",
+      "enter": 56.32258,
+      "readable_from": 56.32258,
+      "readable_until": 59.49942,
+      "exit": 59.49942,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "execute-1",
+      "text": "真正运行命令的是 Codex。",
+      "enter": 61.314747,
+      "readable_from": 61.314747,
+      "readable_until": 63.770417,
+      "exit": 63.770417,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "execute-2",
+      "text": "工具输出进入上下文，",
+      "enter": 64.161377,
+      "readable_from": 64.161377,
+      "readable_until": 66.256457,
+      "exit": 66.256457,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "execute-3",
+      "text": "再组成下一条模型请求。",
+      "enter": 66.324837,
+      "readable_from": 66.324837,
+      "readable_until": 68.335797,
+      "exit": 68.335797,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "execute-4",
+      "text": "外部 AI 读到真实结果，就能继续决策。",
+      "enter": 68.728667,
+      "readable_from": 68.728667,
+      "readable_until": 72.314167,
+      "exit": 72.314167,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "continuity-1",
+      "text": "每次模型请求都有 request ID。",
+      "enter": 74.114747,
+      "readable_from": 74.114747,
+      "readable_until": 76.798747,
+      "exit": 76.798747,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "continuity-2",
+      "text": "同一会话的多次请求，由 conversation ID 关联。",
+      "enter": 77.177707,
+      "readable_from": 77.177707,
+      "readable_until": 80.859337,
+      "exit": 80.859337,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "continuity-3",
+      "text": "保留前文，再用 cursor 只读新增内容。",
+      "enter": 81.252247,
+      "readable_from": 81.252247,
+      "readable_until": 84.573297,
+      "exit": 84.573297,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "continuity-4",
+      "text": "历史改写时，回退完整读取。",
+      "enter": 84.966167,
+      "readable_from": 84.966167,
+      "readable_until": 87.866547,
+      "exit": 87.866547,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "remote-1",
+      "text": "需要远程连接时，可以用 SSMCP 发布 MCP 入口。",
+      "enter": 89.681413,
+      "readable_from": 89.681413,
+      "readable_until": 94.492833,
+      "exit": 94.492833,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "remote-2",
+      "text": "执行权限取决于工具运行器的启动配置，",
+      "enter": 94.883833,
+      "readable_from": 94.883833,
+      "readable_until": 98.240913,
+      "exit": 98.240913,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "remote-3",
+      "text": "发布入口与运行工具各司其职。",
+      "enter": 98.381413,
+      "readable_from": 98.381413,
+      "readable_until": 101.113543,
+      "exit": 101.113543,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "close-1",
+      "text": "接入模型接口，交换请求与回答，",
+      "enter": 102.914747,
+      "readable_from": 102.914747,
+      "readable_until": 105.827167,
+      "exit": 105.827167,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "close-2",
+      "text": "让现有工具继续工作。",
+      "enter": 105.895497,
+      "readable_from": 105.895497,
+      "readable_until": 107.702167,
+      "exit": 107.702167,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    },
+    {
+      "id": "close-3",
+      "text": "这就是 p2mcp。",
+      "enter": 108.093127,
+      "readable_from": 108.093127,
+      "readable_until": 110.452627,
+      "exit": 110.452627,
+      "min_hold": 1.6,
+      "bounds": {
+        "x": 110,
+        "y": 974,
+        "width": 1700,
+        "height": 65
+      }
+    }
+  ]
+}
