@@ -185,6 +185,22 @@ p2mcp wrap codex import <旧会话-ID>
 
 ## 接入 SSMCP
 
+### 使用 SSMCP 官方插件预设
+
+如果发布端使用包含[插件管理器](https://github.com/LIghtJUNction/ssmcp/blob/main/docs/plugins.zh-CN.md)的 SSMCP 构建，官方 `p2mcp` 预设适用于已经单独运行、无需认证、监听 `http://127.0.0.1:7330/mcp` 的本地 MCP 服务。它在 SSMCP 主配置同级的 `.d` 目录中生成受管理片段，以全局挂载的方式发布 `/p2mcp`。
+
+```bash
+ssmcp plugin search p2mcp
+ssmcp plugin inspect p2mcp
+ssmcp plugin install p2mcp
+ssmcp plugin enable p2mcp --yes
+ssmcp shell 'ls /p2mcp'
+```
+
+发布进程使用显式配置文件时，以上 SSMCP 命令应使用相同的 `-F FILE` 前缀。预设不代替 p2mcp 或编码智能体的启动，不安装软件，不登录，也不增加中继权限。已有认证、非默认监听端口或仅向某个接收端发布的用户，继续使用下方按主机配置的安装器。不要同时安装已有的 `/p2mcp` 挂载和预设；插件管理器会拒绝冲突，保留原端口、token 环境变量引用及其他主机配置。迁移前先备份、审核现有配置，需要按主机和认证配置的继续使用原安装方式。
+
+### 按主机安装（自定义端点与认证）
+
 `install ssmcp` 将 p2mcp 的本地 HTTP MCP 入口登记为 SSMCP 资源，并挂到指定主机的 `/p2mcp`。命令读取 p2mcp 配置中的 `[mcp]` 地址和端口，合并 SSMCP 配置；服务启动、登录授权和进程管理继续由各自的命令或服务负责。
 
 ```bash
