@@ -253,7 +253,7 @@ resume CONTEXT call receive {"request_id":"REQUEST_ID"}
 
 把 `CONTEXT` 替换为 `exec` 返回的上下文，把 `REQUEST_ID` 替换为目标会话当前请求的 ID。随后仍通过 `resume CONTEXT call respond {...}` 回复；响应格式见下节。SSMCP 的 `context` 保存选中的挂载，p2mcp 的 `session_hash` 标识单次模型请求，两者用途不同。首次 `receive` 获取工具定义，后续沿用返回的 `cursor` 读取增量，工具定义有变化时会随增量返回。
 
-同一账号连接多台设备时，按 [SSMCP 的设备接入说明](https://github.com/LIghtJUNction/ssmcp/blob/741684fd3c8a87dbe4ad18f7cc5b97ef57a0c442/README.zh-CN.md)运行 `ls /_hosts` 找到设备，再用 `exec /_hosts/DEVICE/p2mcp` 选择它；后续命令原样使用返回的 `DEVICE:context`。设置 SSMCP 的 `publisher_name` 可保持设备路径稳定。设备列表与命名需要支持这些功能的 SSMCP 版本；`publisher_name` 从 0.12.18 开始支持。
+同一账号连接多台设备时，按 [SSMCP 的设备接入说明](https://github.com/LIghtJUNction/ssmcp/blob/main/README.zh-CN.md)运行 `ls /_hosts` 找到设备，再用 `exec /_hosts/DEVICE/p2mcp` 选择它；后续命令原样使用返回的 `DEVICE:context`。SSMCP 0.30.7 及后续版本支持 `publisher_name = "${HOSTNAME}"`，在发布进程启动时解析本机主机名。若希望设备路径不随主机名改变，可显式设置唯一的 `publisher_name`。设备列表与命名需要支持这些功能的 SSMCP 版本；`publisher_name` 从 0.12.18 开始支持。
 
 前台和普通 `ssmcp --background` 发布端会重新读取配置中的挂载，连续两次轮询读到相同内容后应用。使用 systemd credentials 的 `--system-background` 发布端需要重启对应服务。连接目标、端口、CA、设备名或 `tunnel_connect` 有变化时也需要重启发布端。挂载没有出现时，先核对实际发布进程的配置路径、目标和版本，再检查日志中的 `reloaded mounts` 或 `reload rejected`；旧二进制不能读取新版本增加的配置字段。
 
